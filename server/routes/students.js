@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { query } from '../db.js';
-import { requireAuth } from '../auth.js';
+import { isAuthenticated, requireAuth } from '../auth.js';
 import { rateLimit } from '../limiter.js';
 import { invalidateCache } from '../cache.js';
 import { normalizePhone } from '../phone.js';
@@ -60,6 +60,16 @@ router.post('/', formLimiter, async (req, res) => {
     let wasExisting = false;
 
     if (existing.length) {
+      // The public form is the same person filling it in again, so their record
+      // is updated. An admin creating a student from the dashboard expects a new
+      // record, so an existing number is a conflict rather than a silent
+      // overwrite of another family's details.
+      if (isAuthenticated(req)) {
+        return res.status(409).json({
+          error: 'A student with this contact number already exists',
+          studentId: existing[0].id,
+        });
+      }
       wasExisting = true;
       const id = existing[0].id;
       await query(
