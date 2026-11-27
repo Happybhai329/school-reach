@@ -1,0 +1,46 @@
+services:
+  - type: web
+    name: school-reach
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: DATABASE_URL
+        sync: false
+      - key: DB_SCHEMA
+        value: school_reach
+      - key: DASHBOARD_PASSWORD
+        sync: false
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: GOOGLE_SERVICE_ACCOUNT_EMAIL
+        sync: false
+      - key: GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY
+        sync: false
+      - key: SHEETS_SAVE_SPREADSHEET_ID
+        sync: false
+      - key: SHEETS_APP_TITLE
+        value: School Reach Data
+      - key: SYNC_ON_STARTUP
+        value: "false"
+      - key: SMS_DRIVER
+        value: log
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_API_KEY
+        sync: false
+      - key: TWILIO_API_SECRET
+        sync: false
+      - key: TWILIO_FROM
+        sync: false
+      - key: TWILIO_WHATSAPP_FROM
+        sync: false
+      - key: APP_ORIGIN
+        sync: false
