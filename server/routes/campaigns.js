@@ -13,31 +13,41 @@ const router = Router();
 const BATCH_SIZE = 25;
 const CONCURRENCY = 5;
 
-async function resolveRecipients({ filters, studentIds }) {
+function truthyFlag(value) {
+  return value === true || value === 1 || value === '1' || value === 't' || value === 'true';
+}
+
+/** Everyone this campaign targets, before the eligibility rules are applied. */
+async function targetRecipients({ filters, studentIds }) {
   if (Array.isArray(studentIds) && studentIds.length) {
     const ids = studentIds.map(Number).filter((id) => Number.isInteger(id) && id > 0).slice(0, 5000);
     if (!ids.length) return [];
     const placeholders = ids.map((_, index) => `$${index + 1}`).join(', ');
-    return query(
-      `SELECT * FROM students
-       WHERE id IN (${placeholders}) AND opted_out = $${ids.length + 1} AND consent = $${ids.length + 2}
-       ORDER BY id`,
-      [...ids, false, true],
-    );
+    return query(`SELECT * FROM students WHERE id IN (${placeholders}) ORDER BY id`, ids);
   }
 
   const { where, params } = buildStudentWhere(filters || {});
-  const optedIndex = params.length + 1;
-  const consentIndex = params.length + 2;
-  const clause = where
-    ? `${where} AND opted_out = $${optedIndex} AND consent = $${consentIndex}`
-    : `WHERE opted_out = $${optedIndex} AND consent = $${consentIndex}`;
+  return query(`SELECT * FROM students ${where} ORDER BY id LIMIT 5000`, params);
+}
 
-  return query(`SELECT * FROM students ${clause} ORDER BY id LIMIT 5000`, [
-    ...params,
-    false,
-    true,
-  ]);
+/**
+ * Opted-out and non-consenting contacts are never messaged. They are recorded
+ * on the campaign as `skipped` rows so an audience can be audited, and they are
+ * kept out of the sendable total so counts never imply a message went out.
+ */
+function splitAudience(students) {
+  const eligible = [];
+  const skipped = [];
+  for (const student of students) {
+    if (truthyFlag(student.opted_out)) {
+      skipped.push({ student, reason: 'Skipped: contact opted out of messages' });
+    } else if (!truthyFlag(student.consent)) {
+      skipped.push({ student, reason: 'Skipped: no consent on file' });
+    } else {
+      eligible.push(student);
+    }
+  }
+  return { eligible, skipped };
 }
 
 function mergeFilters(body) {
@@ -100,7 +110,7 @@ async function refreshCampaign(id) {
     'SELECT status, COUNT(*) AS count FROM message_logs WHERE campaign_id = $1 GROUP BY status',
     [id],
   );
-  const counts = { queued: 0, sent: 0, delivered: 0, failed: 0, undelivered: 0 };
+  const counts = { queued: 0, sent: 0, delivered: 0, failed: 0, undelivered: 0, skipped: 0 };
   for (const row of rows) {
     if (counts[row.status] !== undefined) counts[row.status] = Number(row.count);
   }
@@ -135,13 +145,19 @@ router.post('/campaigns', requireAuth, async (req, res) => {
     if (!body) return res.status(400).json({ error: 'Message body is required' });
 
     const filters = mergeFilters(req.body || {});
-    const recipients = await resolveRecipients({
-      filters,
-      studentIds: req.body?.studentIds,
-    });
+    const audience = splitAudience(
+      await targetRecipients({
+        filters,
+        studentIds: req.body?.studentIds,
+      }),
+    );
 
-    if (!recipients.length) {
-      return res.status(400).json({ error: 'No recipients match these filters (opted-out contacts are skipped)' });
+    if (!audience.eligible.length) {
+      return res.status(400).json({
+        error: audience.skipped.length
+          ? `No recipients can be messaged: ${audience.skipped.length} contact(s) opted out or without consent`
+          : 'No recipients match these filters',
+      });
     }
 
     const [campaign] = await query(
@@ -153,7 +169,7 @@ router.post('/campaigns', requireAuth, async (req, res) => {
         req.body?.templateId ? Number(req.body.templateId) : null,
         body,
         JSON.stringify(filters),
-        recipients.length,
+        audience.eligible.length,
         'queued',
       ],
     );
@@ -161,7 +177,7 @@ router.post('/campaigns', requireAuth, async (req, res) => {
     await batchInsert(
       'message_logs',
       ['campaign_id', 'student_id', 'contact_number', 'channel', 'status'],
-      recipients.map((student) => ({
+      audience.eligible.map((student) => ({
         campaign_id: campaign.id,
         student_id: student.id,
         contact_number: student.contact_number,
@@ -171,7 +187,25 @@ router.post('/campaigns', requireAuth, async (req, res) => {
       1000,
     );
 
-    return res.status(201).json({ campaign });
+    // Ineligible contacts still get a row, flagged `skipped` with the reason,
+    // so the campaign shows who was left out and why instead of dropping them.
+    if (audience.skipped.length) {
+      await batchInsert(
+        'message_logs',
+        ['campaign_id', 'student_id', 'contact_number', 'channel', 'status', 'error'],
+        audience.skipped.map(({ student, reason }) => ({
+          campaign_id: campaign.id,
+          student_id: student.id,
+          contact_number: student.contact_number,
+          channel,
+          status: 'skipped',
+          error: reason,
+        })),
+        1000,
+      );
+    }
+
+    return res.status(201).json({ campaign, skipped: audience.skipped.length });
   } catch (error) {
     console.error('[campaigns] create failed:', error.message);
     return res.status(500).json({ error: 'Could not create the campaign' });

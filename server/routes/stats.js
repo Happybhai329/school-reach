@@ -71,8 +71,10 @@ router.get('/summary', requireAuth, async (req, res) => {
       byDay.push({ date: key, count: dayMap.get(key) || 0 });
     }
 
+    // `skipped` rows record opted-out / non-consenting contacts; they are not
+    // sends and must not inflate the dashboard's message totals.
     const sendRows = await query(
-      `SELECT status, COUNT(*) AS count FROM message_logs GROUP BY status`,
+      `SELECT status, COUNT(*) AS count FROM message_logs WHERE status <> 'skipped' GROUP BY status`,
     );
     const sends = { total: 0, queued: 0, sent: 0, delivered: 0, failed: 0, undelivered: 0 };
     for (const row of sendRows) {

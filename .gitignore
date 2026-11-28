@@ -3,6 +3,10 @@ dist/
 .env
 .env.*
 !.env.example
+# Pasted service-account keys must never reach git.
+*service-account*.json
+service-account*.json
+*.pem
 data/*.db
 data/*.db-journal
 data/*.db-wal

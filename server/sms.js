@@ -12,10 +12,27 @@ import crypto from 'node:crypto';
 
 let twilioClient = null;
 
+/**
+ * Twilio accepts two credential styles:
+ *   - Account SID + Auth Token   (TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN)
+ *   - API Key SID + API Secret   (TWILIO_API_KEY + TWILIO_API_SECRET)
+ * Auth Token wins when both are present so a rotated key pair cannot shadow it.
+ */
+function twilioAuth() {
+  const accountSid = (process.env.TWILIO_ACCOUNT_SID || '').trim();
+  if (!accountSid) return null;
+
+  const authToken = (process.env.TWILIO_AUTH_TOKEN || '').trim();
+  const apiKey = (process.env.TWILIO_API_KEY || '').trim();
+  const apiSecret = (process.env.TWILIO_API_SECRET || '').trim();
+
+  if (authToken) return { accountSid, username: accountSid, password: authToken, mode: 'auth-token' };
+  if (apiKey && apiSecret) return { accountSid, username: apiKey, password: apiSecret, mode: 'api-key' };
+  return null;
+}
+
 function twilioConfigured() {
-  return Boolean(
-    process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_API_KEY && process.env.TWILIO_API_SECRET,
-  );
+  return Boolean(twilioAuth());
 }
 
 export function getSmsDriver() {
@@ -35,6 +52,7 @@ export function describeSender() {
           ? 'WhatsApp via Twilio'
           : 'SMS via Twilio',
     configured: driver === 'log' ? true : twilioConfigured(),
+    authMode: twilioAuth()?.mode || null,
     from: driver === 'whatsapp' ? process.env.TWILIO_WHATSAPP_FROM || '' : process.env.TWILIO_FROM || '',
     dltRegistered: Boolean(process.env.DLT_TEMPLATE_ID) || false,
   };
@@ -42,10 +60,10 @@ export function describeSender() {
 
 async function getTwilio() {
   if (twilioClient) return twilioClient;
+  const auth = twilioAuth();
+  if (!auth) throw new Error('Twilio credentials are missing. Set SMS_DRIVER=log or configure TWILIO_* env vars.');
   const { default: twilio } = await import('twilio');
-  twilioClient = twilio(process.env.TWILIO_API_KEY, process.env.TWILIO_API_SECRET, {
-    accountSid: process.env.TWILIO_ACCOUNT_SID,
-  });
+  twilioClient = twilio(auth.username, auth.password, { accountSid: auth.accountSid });
   return twilioClient;
 }
 
@@ -80,9 +98,10 @@ export async function sendMessage({ to, body, channel = 'sms' }) {
 
   const client = await getTwilio();
   const useWhatsapp = driver === 'whatsapp' || channel === 'whatsapp';
-  const from = useWhatsapp
+  const from = (useWhatsapp
     ? process.env.TWILIO_WHATSAPP_FROM || process.env.TWILIO_FROM
-    : process.env.TWILIO_FROM;
+    : process.env.TWILIO_FROM || ''
+  ).trim();
 
   if (!from) throw new Error('TWILIO_FROM is not configured');
 
