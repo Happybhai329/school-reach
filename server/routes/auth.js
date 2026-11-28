@@ -1,11 +1,12 @@
 import { Router } from 'express';
-import { requireAuth, checkPassword, setSessionCookie, clearSessionCookie, isAuthenticated, passwordIsDefault } from '../auth.js';
+import { checkPassword, setSessionCookie, clearSessionCookie, isAuthenticated, passwordIsDefault, authDisabled } from '../auth.js';
 import { rateLimit } from '../limiter.js';
 
 const router = Router();
 const loginLimiter = rateLimit({ windowMs: 10 * 60_000, max: 10, name: 'login' });
 
 router.post('/login', loginLimiter, (req, res) => {
+  if (authDisabled()) return res.json({ authenticated: true });
   if (!checkPassword(req.body?.password)) {
     return res.status(401).json({ error: 'Wrong password' });
   }
@@ -21,7 +22,8 @@ router.post('/logout', (_req, res) => {
 // Always 200: the SPA uses this to decide between the app and the login screen.
 router.get('/me', (req, res) => {
   return res.json({
-    authenticated: isAuthenticated(req),
+    authenticated: authDisabled() || isAuthenticated(req),
+    authDisabled: authDisabled(),
     defaultPassword: passwordIsDefault(),
   });
 });

@@ -17,7 +17,7 @@ import {
 import { describeSender } from './sms.js';
 import { configuredSpreadsheets, isSheetsConfigured } from './googleSheets.js';
 import { APP_TABS, serviceAccountEmail } from './sheetStore.js';
-import { passwordIsDefault, isAuthenticated, requireAuth } from './auth.js';
+import { passwordIsDefault, isAuthenticated, requireAuth, authDisabled } from './auth.js';
 
 import authRoutes from './routes/auth.js';
 import studentRoutes from './routes/students.js';
@@ -92,7 +92,8 @@ app.get('/api/meta', requireAuth, (_req, res) => {
       tabs: APP_TABS.map((tab) => tab.title),
     },
     defaultPassword: passwordIsDefault(),
-    authenticated: isAuthenticated(_req),
+    authDisabled: authDisabled(),
+    authenticated: authDisabled() || isAuthenticated(_req),
   });
 });
 
@@ -154,7 +155,9 @@ async function bootstrap() {
     console.log(`[server] School Reach listening on port ${PORT} (${getDbType()})`);
     const sender = describeSender();
     console.log(`[server] Sender: ${sender.driverLabel}${sender.configured ? '' : ' (not configured)'}`);
-    if (passwordIsDefault()) {
+    if (authDisabled()) {
+      console.warn('[server] AUTH_DISABLED is on - the dashboard is open to anyone with the URL');
+    } else if (passwordIsDefault()) {
       console.warn('[server] DASHBOARD_PASSWORD is not set - default password "admin123" is in use');
     }
   });

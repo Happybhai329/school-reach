@@ -73,10 +73,12 @@ export default function Shell({ meta, onLogout }) {
             {meta?.sender?.driverLabel || 'Checking sender…'}
           </div>
 
-          <button type="button" className="nav-item subtle" onClick={logout}>
-            <Icon name="out" />
-            Sign out
-          </button>
+          {!meta?.authDisabled && (
+            <button type="button" className="nav-item subtle" onClick={logout}>
+              <Icon name="out" />
+              Sign out
+            </button>
+          )}
         </div>
       </aside>
 

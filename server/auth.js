@@ -18,6 +18,16 @@ export function passwordIsDefault() {
   return !process.env.DASHBOARD_PASSWORD;
 }
 
+/**
+ * AUTH_DISABLED=true removes the password gate entirely: the dashboard opens
+ * for anyone who has the URL, so the student data in it is public. `code` keeps
+ * the cookie path intact, so turning the flag off restores the login screen.
+ */
+export function authDisabled() {
+  const value = String(process.env.AUTH_DISABLED || '').trim().toLowerCase();
+  return value === '1' || value === 'true' || value === 'yes';
+}
+
 function sign(payload) {
   return crypto.createHmac('sha256', secret()).update(payload).digest('base64url');
 }
@@ -83,6 +93,6 @@ export function isAuthenticated(req) {
 }
 
 export function requireAuth(req, res, next) {
-  if (isAuthenticated(req)) return next();
+  if (authDisabled() || isAuthenticated(req)) return next();
   return res.status(401).json({ error: 'Not signed in' });
 }
