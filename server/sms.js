@@ -105,10 +105,15 @@ export async function sendMessage({ to, body, channel = 'sms' }) {
 
   if (!from) throw new Error('TWILIO_FROM is not configured');
 
+  // Ask Twilio to report delivery back to the app, so message_logs can move
+  // from `sent` to `delivered`/`undelivered` instead of stalling at `sent`.
+  const callback = statusCallback();
+
   const message = await client.messages.create({
     to: useWhatsapp ? `whatsapp:${to}` : to,
     from: useWhatsapp ? `whatsapp:${from.replace(/^whatsapp:/, '')}` : from,
     body,
+    ...(callback ? { statusCallback: callback } : {}),
   });
 
   return { sid: message.sid, status: message.status || 'queued', driver, segments };
