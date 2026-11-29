@@ -1,8 +1,8 @@
 # School Reach — the 3-minute walkthrough
 
-Verified by running it end to end with `SMS_DRIVER=log`: a local build of the same commit the
-live site runs, three students with three distinct numbers, Google Sheets enabled, reading the
-four `SR_` tabs back afterwards.
+Checked screen by screen on the live deployment at https://school-reach.onrender.com on
+29 Nov 2026 (commit `614d704`, `SMS_DRIVER=log`): dashboard, Compose, campaign detail, the public
+form, the empty state, `/health`, and a Sheets export with the workbook read back afterwards.
 
 Sending is **simulated** while `SMS_DRIVER=log`: every message is written to `message_logs`
 with a `log_…` id. No phone receives anything yet — that needs a sender number on the Twilio
@@ -28,7 +28,8 @@ there is what this walkthrough describes:
 
 1. **Open the dashboard** — https://school-reach.onrender.com/
    With no contacts the table reads **“No contacts yet”** and the footer **“0 contacts · page 1 of 1”**.
-   You cannot see that wording today because three demo contacts exist.
+   You cannot see that wording today because three demo contacts exist; opening `/?page=99` shows
+   the same empty state without deleting anything (its footer then reads `3 contacts · page 99 of 1`).
 
 2. **Add a student** — click **Add student** (top right), fill **Student name** and
    **Contact number** (only those two are required), optionally class/school, then
@@ -40,8 +41,8 @@ there is what this walkthrough describes:
    dashboard list immediately.
 
 4. **Compose** — https://school-reach.onrender.com/compose
-   The blue chip shows **`0 recipients`** when there are no contacts and **`3 recipients`** once
-   three eligible contacts exist. Opted-out and non-consenting contacts are excluded from that
+   The blue chip shows **`3 recipients`** with the three demo contacts. The `0 recipients` state
+   needs an empty contact list, so it is not visible on the live demo data. Opted-out and non-consenting contacts are excluded from that
    number *and* from the send; they show up on the campaign as **skipped** with a reason.
    Pick a **Template**, edit the body if you like, optionally name the campaign, then click
    **Send to 3** (the button label is always `Send to <count>`).
@@ -49,9 +50,10 @@ there is what this walkthrough describes:
 5. **Watch the campaign** — it opens `/campaigns/<id>`:
    - **Progress** reads `3 of 3 processed · 0 failed`, status **completed**.
    - **Recipients** shows exactly one row per student: their own contact
-     (`+91 99900 70001`, `+91 99900 70002`, `+91 99900 70003`), status `sent`, the **Provider id**
-     (`log_2aaae35b527f5c95`, …), the time, and the message rendered **for that student**
-     (“…a seat reserved for DEMO Walk Aarav…”).
+     (`+91 99900 90001`, `+91 99900 90002`, `+91 99900 90003`), status `sent`, the **Provider id**
+     (`log_7b0b5e43de278638`, `log_b6f8a1918cd85d08`, `log_8cb1d7769ad1fa37` — ids are issued per
+     send, so a new campaign shows new ones), the time, and the message rendered **for that
+     student** (“…a seat reserved for DEMO Aarav Sharma…”).
    - The same values are available without the UI: `GET /api/campaigns/<id>` → each log’s
      `provider_sid`.
 
@@ -98,7 +100,9 @@ POST /api/sync/sheets/export → HTTP 200 {"status":"error","message":"error:1E0
 stderr: [sheets] export failed: error:1E08010C:DECODER routines::unsupported
 ```
 
-No 500 either way, and the live deploy runs this same code.
+No 500 either way. Both states were reproduced on the live deployment itself, by removing and
+then corrupting `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` on Render, redeploying, calling the export,
+and restoring the key afterwards.
 
 ## When Postgres is unreachable (verified)
 
