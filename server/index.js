@@ -14,7 +14,7 @@ import {
   maybeSyncOnStartup,
   restoreSyncStatus,
 } from './syncEngine.js';
-import { describeSender } from './sms.js';
+import { describeSender, preflightSender, getPreflightState } from './sms.js';
 import { configuredSpreadsheets, isSheetsConfigured } from './googleSheets.js';
 import { APP_TABS, serviceAccountEmail } from './sheetStore.js';
 import { passwordIsDefault, isAuthenticated, requireAuth, authDisabled } from './auth.js';
@@ -69,6 +69,7 @@ const healthHandler = (req, res) => {
     uptimeSeconds: Math.round(process.uptime()),
     database: getDbType(),
     sync: getSyncStatus(),
+    sms: getPreflightState(),
   });
 };
 
@@ -160,6 +161,7 @@ async function bootstrap() {
     } else if (passwordIsDefault()) {
       console.warn('[server] DASHBOARD_PASSWORD is not set - default password "admin123" is in use');
     }
+    preflightSender();
   });
 
   startPeriodicSync();

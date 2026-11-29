@@ -68,6 +68,12 @@ export function appSpreadsheetUrl(id) {
  */
 export function missingWorkbookMessage() {
   const email = serviceAccountEmail() || 'the Google service account';
+  if (!hasGoogleCredentials()) {
+    return (
+      'GOOGLE_SERVICE_ACCOUNT_EMAIL / GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY are not set, ' +
+      'so the Google Sheets mirror is off and nothing is written to Sheets.'
+    );
+  }
   return (
     'SHEETS_SAVE_SPREADSHEET_ID is not set. Set it to the id of a Google Sheet ' +
     `shared with ${email} as Editor; until then the app makes no Sheets reads or writes.`
@@ -222,7 +228,7 @@ export async function exportDataToSheets() {
       log.rendered_body || '',
       log.error || '',
     ]),
-  ]);
+  ], 'RAW');
 
   return {
     ...app,

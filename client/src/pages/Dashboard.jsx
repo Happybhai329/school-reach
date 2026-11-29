@@ -32,6 +32,11 @@ export default function Dashboard() {
   const page = Number(params.get('page') || 1);
   const pageSize = Number(params.get('pageSize') || 25);
   const query = params.toString();
+  // Nothing typed into the filters: an empty table then means "no data yet",
+  // not "your filters are too narrow".
+  const hasFilters = ['q', 'class_name', 'school_name', 'from', 'to', 'last_status', 'opted_out'].some(
+    (key) => String(filters[key] || '').trim() !== '',
+  );
 
   const update = useCallback(
     (patch) => {
@@ -205,8 +210,12 @@ export default function Dashboard() {
                 <tr>
                   <td colSpan={7}>
                     <div className="empty">
-                      <strong>No contacts match these filters</strong>
-                      <p>Try clearing the filters, or share the public form to start collecting details.</p>
+                      <strong>{hasFilters ? 'No contacts match these filters' : 'No contacts yet'}</strong>
+                      <p>
+                        {hasFilters
+                          ? 'Try clearing the filters, or share the public form to start collecting details.'
+                          : 'Use Add student above, or share the public form link with parents to start collecting details.'}
+                      </p>
                       <a className="btn ghost" href="/apply" target="_blank" rel="noreferrer">
                         Open public form
                       </a>

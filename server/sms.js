@@ -55,7 +55,114 @@ export function describeSender() {
     authMode: twilioAuth()?.mode || null,
     from: driver === 'whatsapp' ? process.env.TWILIO_WHATSAPP_FROM || '' : process.env.TWILIO_FROM || '',
     dltRegistered: Boolean(process.env.DLT_TEMPLATE_ID) || false,
+    senderVerified: preflightState.verified,
   };
+}
+
+// Override only for tests/stubs; production always talks to Twilio.
+const TWILIO_API_BASE = (process.env.TWILIO_API_BASE || 'https://api.twilio.com').replace(/\/+$/, '');
+
+let preflightState = { checked: false, verified: null, reason: null, from: null, driver: null };
+
+export function getPreflightState() {
+  return preflightState;
+}
+
+/**
+ * Startup sanity check: is TWILIO_FROM actually a number on this account?
+ * A wrong sender makes every send fail at the provider, so say it once at boot
+ * instead of after the first campaign goes out. Read-only; never throws.
+ */
+export async function preflightSender() {
+  const driver = getSmsDriver();
+  const configured = (
+    driver === 'whatsapp'
+      ? process.env.TWILIO_WHATSAPP_FROM || process.env.TWILIO_FROM || ''
+      : process.env.TWILIO_FROM || ''
+  ).trim();
+  const base = { driver, from: configured || null, checked: false, verified: null, reason: null };
+
+  if (driver === 'log') {
+    preflightState = { ...base, reason: 'driver is log - no provider call' };
+    return preflightState;
+  }
+
+  const auth = twilioAuth();
+  if (!auth) {
+    preflightState = { ...base, reason: 'Twilio credentials are missing' };
+    console.warn('[sms] preflight: TWILIO_ACCOUNT_SID / auth credentials are missing - sends will fail');
+    return preflightState;
+  }
+  if (!configured) {
+    preflightState = { ...base, reason: 'TWILIO_FROM is not set' };
+    console.warn(`[sms] preflight: TWILIO_FROM is not set - every ${driver} send will fail`);
+    return preflightState;
+  }
+  if (driver === 'whatsapp') {
+    preflightState = { ...base, reason: 'WhatsApp senders are channel addresses, not account numbers' };
+    return preflightState;
+  }
+
+  const number = configured.replace(/^whatsapp:/, '');
+  const authHeader = 'Basic ' + Buffer.from(`${auth.username}:${auth.password}`).toString('base64');
+  const url =
+    `${TWILIO_API_BASE}/2010-04-01/Accounts/${auth.accountSid}/IncomingPhoneNumbers.json` +
+    `?PhoneNumber=${encodeURIComponent(number)}&PageSize=5`;
+
+  try {
+    const res = await fetch(url, {
+      headers: { Authorization: authHeader },
+      signal: AbortSignal.timeout(8000),
+    });
+    const text = await res.text();
+    let body = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = null;
+    }
+
+    if (res.status === 401) {
+      preflightState = { ...base, checked: true, verified: false, reason: 'Twilio rejected the credentials (HTTP 401)' };
+      console.warn('[sms] preflight: Twilio rejected the credentials - check TWILIO_AUTH_TOKEN / API key pair');
+      return preflightState;
+    }
+    if (!res.ok || !body) {
+      preflightState = { ...base, checked: true, verified: null, reason: `Twilio lookup failed (HTTP ${res.status})` };
+      console.warn(`[sms] preflight: could not check sender (HTTP ${res.status})`);
+      return preflightState;
+    }
+
+    const numbers = body.incoming_phone_numbers || [];
+    const match = numbers.find(
+      (n) => String(n.phone_number || '').replace(/\s+/g, '') === number.replace(/\s+/g, ''),
+    );
+
+    if (!match) {
+      preflightState = {
+        ...base,
+        checked: true,
+        verified: false,
+        reason: `${number} is not a phone number on account ${auth.accountSid}`,
+      };
+      console.warn(`[sms] preflight: TWILIO_FROM ${number} is NOT on account ${auth.accountSid} - sends will fail`);
+      console.warn('[sms] preflight: buy or attach that number under Twilio Console -> Phone Numbers, then retry');
+      return preflightState;
+    }
+    if (match.capabilities && match.capabilities.sms === false) {
+      preflightState = { ...base, checked: true, verified: false, reason: `${number} is on the account but cannot send SMS` };
+      console.warn(`[sms] preflight: ${number} is on the account but SMS capability is off`);
+      return preflightState;
+    }
+
+    preflightState = { ...base, checked: true, verified: true, reason: `${number} is on account ${auth.accountSid}` };
+    console.log(`[sms] preflight: sender ${number} verified on account ${auth.accountSid}`);
+    return preflightState;
+  } catch (error) {
+    preflightState = { ...base, checked: true, verified: null, reason: `sender check failed: ${error.message}` };
+    console.warn(`[sms] preflight: could not verify sender: ${error.message}`);
+    return preflightState;
+  }
 }
 
 async function getTwilio() {

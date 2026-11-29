@@ -112,6 +112,7 @@ export default function CampaignDetail() {
                 <th>Student</th>
                 <th>Contact</th>
                 <th>Status</th>
+                <th>Provider id</th>
                 <th>Sent at</th>
                 <th>Message sent</th>
               </tr>
@@ -127,6 +128,7 @@ export default function CampaignDetail() {
                   <td>
                     <span className={`chip ${log.status}`}>{log.status}</span>
                   </td>
+                  <td className="mono cell-sub">{log.provider_sid || '—'}</td>
                   <td className="muted">{formatDateTime(log.sent_at)}</td>
                   <td>
                     <div className="cell-sub wide" title={log.rendered_body || ''}>

@@ -381,7 +381,15 @@ async function appendRunToSheet(campaignId) {
     [campaignId],
   );
   const rows = logs.map((log) => logToRow(log, campaign.name, log.student_name, log.class_name));
-  await appendRows(spreadsheetId, process.env.SHEETS_LOG_TAB || 'SR_Message_Log', rows, LOG_HEADERS);
+  // RAW keeps "+91…" as text so the mirrored log shows the same number the
+  // provider was called with, instead of a numeric cell with the plus dropped.
+  await appendRows(
+    spreadsheetId,
+    process.env.SHEETS_LOG_TAB || 'SR_Message_Log',
+    rows,
+    LOG_HEADERS,
+    'RAW',
+  );
 }
 
 /** Twilio delivery receipts. Configure the URL in the Twilio console. */

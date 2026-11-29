@@ -57,9 +57,13 @@ export async function triggerSync({ source = 'manual' } = {}) {
   if (isExporting) return { status: 'already_running', sync: getSyncStatus() };
 
   if (!isSheetsConfigured()) {
+    const message = missingWorkbookMessage();
+    // A skipped mirror is a normal state, not a failure: say so in the log so
+    // "the sync did nothing" is visible instead of silent.
+    console.warn(`[sheets] sync skipped (${source}): ${message}`);
     return {
       status: 'not_configured',
-      message: missingWorkbookMessage(),
+      message,
       sync: getSyncStatus(),
     };
   }
