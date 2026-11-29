@@ -134,15 +134,20 @@ router.post('/', formLimiter, async (req, res) => {
 /** Filtered, paginated list. */
 router.get('/', requireAuth, async (req, res) => {
   try {
-    const page = Math.max(1, Number(req.query.page) || 1);
+    const requestedPage = Math.max(1, Number(req.query.page) || 1);
     const pageSize = Math.min(200, Math.max(1, Number(req.query.pageSize) || 25));
-    const offset = (page - 1) * pageSize;
 
     const { where, params } = buildStudentWhere(req.query);
     const order = sortClause(req.query.sort);
 
     const countRows = await query(`SELECT COUNT(*) AS count FROM students ${where}`, params);
     const total = Number(countRows[0]?.count || 0);
+
+    // A page past the end is clamped to the last real page: the response then
+    // describes a page that exists, so "page 99 of 1" cannot be rendered.
+    const pages = Math.max(1, Math.ceil(total / pageSize));
+    const page = Math.min(requestedPage, pages);
+    const offset = (page - 1) * pageSize;
 
     const limitIndex = params.length + 1;
     const offsetIndex = params.length + 2;
@@ -157,7 +162,8 @@ router.get('/', requireAuth, async (req, res) => {
       total,
       page,
       pageSize,
-      pages: Math.max(1, Math.ceil(total / pageSize)),
+      pages,
+      requestedPage,
     });
   } catch (error) {
     console.error('[students] list failed:', error.message);

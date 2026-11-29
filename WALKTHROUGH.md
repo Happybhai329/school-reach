@@ -28,8 +28,9 @@ there is what this walkthrough describes:
 
 1. **Open the dashboard** — https://school-reach.onrender.com/
    With no contacts the table reads **“No contacts yet”** and the footer **“0 contacts · page 1 of 1”**.
-   You cannot see that wording today because three demo contacts exist; opening `/?page=99` shows
-   the same empty state without deleting anything (its footer then reads `3 contacts · page 99 of 1`).
+   With the three demo contacts present this state cannot appear: a page number past the end is
+   clamped to the last real page, so `/?page=99` opens **`3 contacts · page 1 of 1`** with the three
+   rows. Delete the demo contacts (below) to see the empty state.
 
 2. **Add a student** — click **Add student** (top right), fill **Student name** and
    **Contact number** (only those two are required), optionally class/school, then

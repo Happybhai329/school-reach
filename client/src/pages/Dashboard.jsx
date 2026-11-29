@@ -82,6 +82,17 @@ export default function Dashboard() {
     };
       }, [query, page, pageSize, filters, tick]);
 
+  // The API clamps a page past the end; keep the address bar on the page that
+  // is actually rendered so the footer cannot contradict the table.
+  useEffect(() => {
+    const requested = Number(params.get('page') || 1);
+    if (!loading && requested > list.pages) {
+      const next = new URLSearchParams(params);
+      next.delete('page');
+      setParams(next, { replace: true });
+    }
+  }, [loading, list.pages, params, setParams]);
+
   const remove = async (student) => {
     if (!window.confirm(`Delete ${student.student_name} and their message history?`)) return;
     try {
