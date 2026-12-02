@@ -22,7 +22,7 @@ import { passwordIsDefault, isAuthenticated, requireAuth, authDisabled } from '.
 import authRoutes from './routes/auth.js';
 import studentRoutes from './routes/students.js';
 import statsRoutes from './routes/stats.js';
-import campaignRoutes, { twilioStatusHandler } from './routes/campaigns.js';
+import campaignRoutes from './routes/campaigns.js';
 import syncRoutes from './routes/sync.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -69,7 +69,7 @@ const healthHandler = (req, res) => {
     uptimeSeconds: Math.round(process.uptime()),
     database: getDbType(),
     sync: getSyncStatus(),
-    sms: getPreflightState(),
+    whatsapp: getPreflightState(),
   });
 };
 
@@ -97,8 +97,6 @@ app.get('/api/meta', requireAuth, (_req, res) => {
     authenticated: authDisabled() || isAuthenticated(_req),
   });
 });
-
-app.post('/api/twilio/status', twilioStatusHandler);
 
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'Unknown API route' });

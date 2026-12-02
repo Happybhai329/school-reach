@@ -31,16 +31,8 @@ services:
       - key: SYNC_ON_STARTUP
         value: "false"
       - key: SMS_DRIVER
-        value: log
-      - key: TWILIO_ACCOUNT_SID
-        sync: false
-      - key: TWILIO_API_KEY
-        sync: false
-      - key: TWILIO_API_SECRET
-        sync: false
-      - key: TWILIO_FROM
-        sync: false
-      - key: TWILIO_WHATSAPP_FROM
-        sync: false
-      - key: APP_ORIGIN
+        value: crm
+      - key: WHATSAPP_API_URL
+        value: https://app.crm-messaging.cloud/index.php/Api/sendMsg
+      - key: WHATSAPP_API_TOKEN
         sync: false

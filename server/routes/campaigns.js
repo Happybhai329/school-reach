@@ -3,8 +3,9 @@ import { batchInsert, query } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { invalidateCache } from '../cache.js';
 import { buildStudentWhere } from '../studentsQuery.js';
-import { renderTemplate } from '../templates.js';
+import { renderTemplate, describeTemplate, duplicateMergeFields } from '../templates.js';
 import { sendMessage } from '../sms.js';
+import { buildWhatsAppBody, missingWhatsAppFields } from '../whatsapp.js';
 import { normalizePhone } from '../phone.js';
 import { appendRows, hasGoogleCredentials, LOG_HEADERS, logToRow } from '../googleSheets.js';
 import { ensureAppSpreadsheet } from '../sheetStore.js';
@@ -62,30 +63,137 @@ function mergeFilters(body) {
   };
 }
 
+const PROVIDER_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,511}$/;
+
 router.get('/templates', requireAuth, async (_req, res) => {
   try {
-    const rows = await query('SELECT * FROM templates WHERE active = TRUE ORDER BY id');
-    return res.json({ rows });
+    const rows = await query(
+      "SELECT * FROM templates WHERE active = TRUE AND channel = 'whatsapp' ORDER BY id",
+    );
+    return res.json({ rows: rows.map(describeTemplate) });
   } catch (error) {
     console.error('[templates] list failed:', error.message);
     return res.status(500).json({ error: 'Could not load templates' });
   }
 });
 
+/**
+ * Add a template the school intends to use. It is created as `pending`: the
+ * send endpoints only accept `approved` rows, so nothing can go out before
+ * someone confirms CRM-Messaging approved the matching tempName.
+ */
 router.post('/templates', requireAuth, async (req, res) => {
   try {
     const name = String(req.body?.name || '').trim();
     const body = String(req.body?.body || '').trim();
-    if (!name || !body) return res.status(400).json({ error: 'Name and body are required' });
+    const providerTemplate = String(req.body?.provider_template || '').trim();
+
+    if (!name || !body) {
+      return res.status(400).json({ error: 'Template name and message body are required' });
+    }
+    if (!providerTemplate) {
+      return res.status(400).json({
+        error:
+          'The approved template name (tempName) is required. Create the template in CRM-Messaging first, then add its name here.',
+      });
+    }
+    if (!PROVIDER_NAME.test(providerTemplate)) {
+      return res.status(400).json({
+        error: 'Template name can only use letters, numbers, "_" and "-" (for example school_results_published).',
+      });
+    }
+    const duplicates = duplicateMergeFields(body);
+    if (duplicates.length) {
+      return res.status(400).json({
+        error: `Each merge field can appear once; ${duplicates.join(', ')} repeats. Meta numbers variables by position, so a repeat would send the wrong value.`,
+      });
+    }
+
+    const existing = await query('SELECT id FROM templates WHERE provider_template = $1', [
+      providerTemplate,
+    ]);
+    if (existing.length) {
+      return res.status(409).json({
+        error: `Another template already uses "${providerTemplate}".`,
+      });
+    }
+
     const [row] = await query(
-      `INSERT INTO templates (name, body, dlt_template_id, channel, active)
-       VALUES ($1,$2,$3,$4,$5) RETURNING *`,
-      [name, body, String(req.body?.dlt_template_id || ''), req.body?.channel || 'sms', true],
+      `INSERT INTO templates (name, body, provider_template, channel, approval_status, active)
+       VALUES ($1,$2,$3,'whatsapp','pending',TRUE) RETURNING *`,
+      [name, body, providerTemplate],
     );
-    return res.status(201).json({ template: row });
+    return res.status(201).json({ template: describeTemplate(row) });
   } catch (error) {
     console.error('[templates] create failed:', error.message);
     return res.status(500).json({ error: 'Could not save the template' });
+  }
+});
+
+/** Edit wording or move a template between pending and approved. */
+router.patch('/templates/:id', requireAuth, async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const [existing] = await query('SELECT * FROM templates WHERE id = $1', [id]);
+    if (!existing) return res.status(404).json({ error: 'Template not found' });
+
+    const name = req.body?.name === undefined ? existing.name : String(req.body.name).trim();
+    const body = req.body?.body === undefined ? existing.body : String(req.body.body).trim();
+    const providerTemplate =
+      req.body?.provider_template === undefined
+        ? existing.provider_template
+        : String(req.body.provider_template || '').trim() || null;
+    let approvalStatus =
+      req.body?.approval_status === undefined
+        ? existing.approval_status || 'pending'
+        : String(req.body.approval_status);
+    const active =
+      req.body?.active === undefined ? Boolean(existing.active) : Boolean(req.body.active);
+
+    // Meta approves exact wording. If the body or the tempName changes, the
+    // approved text is no longer what would be delivered, so the template must
+    // go back through approval instead of staying sendable.
+    const wordingChanged =
+      body !== String(existing.body || '') ||
+      (providerTemplate || '') !== String(existing.provider_template || '');
+    if (req.body?.approval_status === undefined && wordingChanged && approvalStatus === 'approved') {
+      approvalStatus = 'pending';
+    }
+
+    if (!name || !body) {
+      return res.status(400).json({ error: 'Template name and message body are required' });
+    }
+    if (!['pending', 'approved'].includes(approvalStatus)) {
+      return res.status(400).json({ error: 'approval_status must be "pending" or "approved"' });
+    }
+    if (approvalStatus === 'approved' && !providerTemplate) {
+      return res.status(400).json({
+        error: 'Link the approved template name (tempName) before marking this template approved.',
+      });
+    }
+    if (providerTemplate && !PROVIDER_NAME.test(providerTemplate)) {
+      return res.status(400).json({
+        error: 'Template name can only use letters, numbers, "_" and "-".',
+      });
+    }
+    const duplicates = duplicateMergeFields(body);
+    if (duplicates.length) {
+      return res.status(400).json({
+        error: `Each merge field can appear once; ${duplicates.join(', ')} repeats. Meta numbers variables by position, so a repeat would send the wrong value.`,
+      });
+    }
+
+    const [row] = await query(
+      `UPDATE templates
+          SET name = $1, body = $2, provider_template = $3, approval_status = $4,
+              active = $5, updated_at = CURRENT_TIMESTAMP
+        WHERE id = $6 RETURNING *`,
+      [name, body, providerTemplate, approvalStatus, active, id],
+    );
+    return res.json({ template: describeTemplate(row) });
+  } catch (error) {
+    console.error('[templates] update failed:', error.message);
+    return res.status(500).json({ error: 'Could not update the template' });
   }
 });
 
@@ -138,11 +246,35 @@ async function refreshCampaign(id) {
 
 router.post('/campaigns', requireAuth, async (req, res) => {
   try {
-    const body = String(req.body?.body || '').trim();
-    const channel = req.body?.channel === 'whatsapp' ? 'whatsapp' : 'sms';
+    // The app sends WhatsApp only: the channel is fixed, not a client choice.
+    const channel = 'whatsapp';
     const name = String(req.body?.name || '').trim() || `Campaign ${new Date().toISOString().slice(0, 10)}`;
+    const templateId = req.body?.templateId ? Number(req.body.templateId) : null;
 
-    if (!body) return res.status(400).json({ error: 'Message body is required' });
+    // WhatsApp delivers the Meta-approved template, never hand-typed text. An
+    // edited body would preview one thing and arrive as the approved copy, so
+    // the stored template is what gets sent.
+    if (!templateId) {
+      return res.status(400).json({
+        error: 'WhatsApp messages must use an approved template. Pick one in Compose.',
+      });
+    }
+    const [template] = await query('SELECT * FROM templates WHERE id = $1', [templateId]);
+    if (!template || !template.active) {
+      return res.status(400).json({ error: 'That template no longer exists' });
+    }
+    if (template.approval_status !== 'approved') {
+      return res.status(400).json({
+        error: `"${template.name}" is still waiting for Meta approval. Once CRM-Messaging shows it approved, mark it approved on the Templates page.`,
+      });
+    }
+    if (!template.provider_template) {
+      return res.status(400).json({
+        error: `"${template.name}" is not linked to an approved WhatsApp template. Add its tempName from CRM-Messaging first.`,
+      });
+    }
+    const body = String(template.body || '').trim();
+    if (!body) return res.status(400).json({ error: 'That template has no message body' });
 
     const filters = mergeFilters(req.body || {});
     const audience = splitAudience(
@@ -166,7 +298,7 @@ router.post('/campaigns', requireAuth, async (req, res) => {
       [
         name,
         channel,
-        req.body?.templateId ? Number(req.body.templateId) : null,
+        templateId,
         body,
         JSON.stringify(filters),
         audience.eligible.length,
@@ -256,6 +388,30 @@ router.post('/campaigns/:id/process', requireAuth, async (req, res) => {
     const [campaign] = await query('SELECT * FROM campaigns WHERE id = $1', [id]);
     if (!campaign) return res.status(404).json({ error: 'Campaign not found' });
 
+    // A WhatsApp campaign can only deliver its approved template, so the
+    // template row (not the campaign's editable copy) supplies the text.
+    if (campaign.channel !== 'whatsapp') {
+      return res.status(400).json({
+        error:
+          'This campaign was created for SMS, which this app no longer sends. Start a new WhatsApp campaign.',
+      });
+    }
+
+    let template = null;
+    if (campaign.template_id) {
+      [template] = await query(
+        'SELECT name, body, provider_template, approval_status FROM templates WHERE id = $1',
+        [campaign.template_id],
+      );
+    }
+    if (template && template.approval_status !== 'approved') {
+      return res.status(400).json({
+        error: `"${template.name}" is no longer marked approved, so nothing was sent. Approve it on the Templates page first.`,
+      });
+    }
+    const whatsappTemplate = template?.provider_template || '';
+    const whatsappBody = template?.body || campaign.body;
+
     const logs = await query(
       `SELECT ml.id AS log_id, ml.contact_number, ml.channel,
               s.student_name, s.father_name, s.class_name, s.school_name, s.dob,
@@ -272,7 +428,7 @@ router.post('/campaigns/:id/process', requireAuth, async (req, res) => {
       const slice = logs.slice(i, i + CONCURRENCY);
       const settled = await Promise.allSettled(
         slice.map(async (log) => {
-          const rendered = renderTemplate(campaign.body, {
+          const student = {
             student_name: log.student_name,
             father_name: log.father_name,
             class_name: log.class_name,
@@ -282,17 +438,36 @@ router.post('/campaigns/:id/process', requireAuth, async (req, res) => {
             address: log.address,
             remarks: log.remarks,
             contact_number: log.student_contact,
-          });
+          };
+          const rendered = renderTemplate(whatsappBody, student);
 
           try {
             // Never hand an unparseable number to the provider: fail the row so
             // the campaign shows it instead of counting it as delivered.
             const to = normalizePhone(log.contact_number);
             if (!to) throw new Error('Invalid contact number: cannot be normalised to E.164');
+
+            if (!whatsappTemplate) {
+              throw new Error(
+                'This campaign is not linked to an approved WhatsApp template, so nothing was sent.',
+              );
+            }
+            // Meta rejects an empty template variable, so a student missing
+            // (say) father_name fails loudly instead of sending "[]".
+            const missing = missingWhatsAppFields(whatsappBody, student);
+            if (missing.length) {
+              throw new Error(
+                `Missing ${missing.map((field) => `{{${field}}}`).join(', ')} for this contact - ` +
+                  'WhatsApp rejects an empty template value. Fill it in on the student record, then retry.',
+              );
+            }
+            const providerBody = buildWhatsAppBody(whatsappBody, student);
+
             const sent = await sendMessage({
               to,
               body: rendered,
-              channel: log.channel || campaign.channel,
+              templateName: whatsappTemplate,
+              providerBody,
             });
             return { logId: log.log_id, rendered, sent, to };
           } catch (error) {
@@ -391,37 +566,5 @@ async function appendRunToSheet(campaignId) {
     'RAW',
   );
 }
-
-/** Twilio delivery receipts. Configure the URL in the Twilio console. */
-export const twilioStatusHandler = async (req, res) => {
-  try {
-    const expected = process.env.TWILIO_STATUS_TOKEN;
-    if (expected && req.query.token !== expected) {
-      return res.status(403).send('Forbidden');
-    }
-
-    const sid = req.body?.MessageSid || req.body?.SmsSid;
-    const status = String(req.body?.MessageStatus || req.body?.SmsStatus || '').toLowerCase();
-    const allowed = ['queued', 'sent', 'delivered', 'failed', 'undelivered'];
-
-    if (sid && allowed.includes(status)) {
-      await query('UPDATE message_logs SET status = $1 WHERE provider_sid = $2', [status, sid]);
-      if (status === 'delivered') {
-        await query(
-          `UPDATE students SET last_message_status = 'delivered' WHERE id = (
-             SELECT student_id FROM message_logs WHERE provider_sid = $1
-           )`,
-          [sid],
-        );
-      }
-      invalidateCache();
-    }
-
-    return res.status(200).send('OK');
-  } catch (error) {
-    console.error('[twilio] status callback failed:', error.message);
-    return res.status(200).send('OK');
-  }
-};
 
 export default router;

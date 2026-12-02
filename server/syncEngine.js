@@ -73,7 +73,8 @@ export async function triggerSync({ source = 'manual' } = {}) {
 
   try {
     const result = await exportDataToSheets();
-    const rows = result.counts.students + result.counts.campaigns + result.counts.logs;
+    const rows =
+      result.counts.students + result.counts.campaigns + result.counts.templates + result.counts.logs;
 
     lastResult = {
       source,
@@ -94,6 +95,7 @@ export async function triggerSync({ source = 'manual' } = {}) {
       last_export_error: '',
       last_export_students: result.counts.students,
       last_export_campaigns: result.counts.campaigns,
+      last_export_templates: result.counts.templates,
       last_export_logs: result.counts.logs,
     });
 
@@ -140,6 +142,7 @@ export async function restoreSyncStatus() {
       counts: {
         students: Number(meta.last_export_students || 0),
         campaigns: Number(meta.last_export_campaigns || 0),
+        templates: Number(meta.last_export_templates || 0),
         logs: Number(meta.last_export_logs || 0),
       },
       spreadsheetId: meta.app_spreadsheet_id || null,

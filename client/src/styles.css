@@ -1086,15 +1086,27 @@ textarea.input {
     gap: 14px;
     padding: 12px 14px;
     flex-wrap: wrap;
+    min-width: 0;
+    width: 100%;
   }
+  /* A single non-wrapping row of nav links sets a min-content width wider
+     than a phone, which dragged the whole page into horizontal scroll. */
   .nav {
     flex-direction: row;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .nav-item {
+    flex: 0 0 auto;
+    width: auto;
   }
   .sidebar-foot {
     margin-top: 0;
     flex-direction: row;
     align-items: center;
-    margin-left: auto;
+    flex-wrap: wrap;
+    margin-left: 0;
+    width: 100%;
     gap: 8px;
   }
   .sender-badge {
@@ -1115,4 +1127,26 @@ textarea.input {
   .spark {
     height: 100px;
   }
+}
+
+/* ---------- WhatsApp templates ---------- */
+.form-row {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.chip.approved {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.chip.pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.alert.success {
+  background: #dcfce7;
+  color: #166534;
 }

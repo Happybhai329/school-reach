@@ -56,9 +56,16 @@ function createPool(raw) {
   // sslmode in the query string would fight the explicit `ssl` object below.
   parsed.searchParams.delete('sslmode');
 
+  // Supabase requires TLS and is the default. A local Postgres used for a
+  // schema check or self-hosting may have no TLS listener, so allow an explicit
+  // opt-out - never the default, and never needed for Supabase.
+  const tlsDisabled = /^(disable|off|false|0)$/i.test(
+    String(process.env.DATABASE_SSL || '').trim(),
+  );
+
   const p = new pg.Pool({
     connectionString: parsed.toString(),
-    ssl: { rejectUnauthorized: false },
+    ...(tlsDisabled ? {} : { ssl: { rejectUnauthorized: false } }),
     max: 5,
     connectionTimeoutMillis: 20000,
     idleTimeoutMillis: 10000,
@@ -125,10 +132,17 @@ export async function initDatabase() {
       try {
         pool = createPool(url);
         const client = await pool.connect();
-        await client.query('SELECT 1');
         await client.query(`CREATE SCHEMA IF NOT EXISTS ${DB_SCHEMA}`);
+        // Guard the failure this app must never have: writing to the wrong
+        // schema, e.g. public instead of DB_SCHEMA.
+        const resolved = await client.query('SELECT current_schema() AS schema');
         client.release();
         dbType = 'postgres';
+        if (resolved.rows[0]?.schema !== DB_SCHEMA) {
+          console.warn(
+            `[db] current_schema is ${resolved.rows[0]?.schema || 'unknown'}, expected ${DB_SCHEMA} - check DB_SCHEMA and database permissions`,
+          );
+        }
         console.log(`[db] Connected to PostgreSQL (${dbHost}, schema ${DB_SCHEMA})`);
         return dbType;
       } catch (err) {

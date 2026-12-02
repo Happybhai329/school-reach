@@ -13,6 +13,7 @@
  * tabs inside it.
  */
 import { batchUpsert, query } from './db.js';
+import { whatsappParamOrder as variableOrder } from './whatsapp.js';
 import {
   LEAD_HEADERS,
   LOG_HEADERS,
@@ -30,11 +31,22 @@ const CAMPAIGN_HEADERS = [
   'Campaign',
   'Status',
   'Channel',
+  'Template',
   'Total',
   'Sent',
   'Failed',
   'Created At',
   'Completed At',
+];
+
+export const TEMPLATE_HEADERS = [
+  'Template Name',
+  'Approved Template (tempName)',
+  'Approval Status',
+  'Variables (in order)',
+  'Body',
+  'Active',
+  'Updated At',
 ];
 
 export const APP_TABS = [
@@ -44,6 +56,9 @@ export const APP_TABS = [
   { title: 'SR_Leads', headers: LEAD_HEADERS },
   { title: 'SR_Campaigns', headers: CAMPAIGN_HEADERS },
   { title: 'SR_Message_Log', headers: LOG_HEADERS },
+  // The WhatsApp templates and their approval state, so the school can see at
+  // a glance which ones can be sent.
+  { title: 'SR_Templates', headers: TEMPLATE_HEADERS },
 ];
 
 // Tabs only need checking occasionally, not on every form submission.
@@ -184,7 +199,14 @@ export async function exportDataToSheets() {
             school_name, address, remarks, source, created_at
      FROM students ORDER BY id`,
   );
-  const campaigns = await query('SELECT * FROM campaigns ORDER BY id');
+  const campaigns = await query(
+    `SELECT c.*, t.name AS template_name
+     FROM campaigns c LEFT JOIN templates t ON t.id = c.template_id
+     ORDER BY c.id`,
+  );
+  const templates = await query(
+    "SELECT * FROM templates WHERE channel = 'whatsapp' ORDER BY id",
+  );
   const logs = await query(
     `SELECT ml.sent_at, ml.contact_number, ml.channel, ml.status, ml.provider_sid,
             ml.rendered_body, ml.error, s.student_name, s.class_name, c.name AS campaign_name
@@ -207,11 +229,24 @@ export async function exportDataToSheets() {
       campaign.name || '',
       campaign.status || '',
       campaign.channel || '',
+      campaign.template_name || '',
       campaign.total ?? 0,
       campaign.sent_count ?? 0,
       campaign.failed_count ?? 0,
       campaign.created_at ? String(campaign.created_at) : '',
       campaign.completed_at ? String(campaign.completed_at) : '',
+    ]),
+  ]);
+  await replaceTabRows(app.spreadsheetId, 'SR_Templates', [
+    TEMPLATE_HEADERS,
+    ...templates.map((template) => [
+      template.name || '',
+      template.provider_template || '',
+      template.approval_status === 'approved' ? 'approved' : 'pending',
+      variableOrder(template.body).join(', '),
+      template.body || '',
+      template.active ? 'yes' : 'no',
+      template.updated_at ? String(template.updated_at) : '',
     ]),
   ]);
   await replaceTabRows(app.spreadsheetId, 'SR_Message_Log', [
@@ -235,6 +270,7 @@ export async function exportDataToSheets() {
     counts: {
       students: students.length,
       campaigns: campaigns.length,
+      templates: templates.length,
       logs: logs.length,
     },
     exportedAt: new Date().toISOString(),

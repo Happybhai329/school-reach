@@ -1,19 +1,21 @@
 # School Reach — the 3-minute walkthrough
 
 Checked screen by screen on the live deployment at https://school-reach.onrender.com on
-29 Nov 2026 (commit `614d704`, `SMS_DRIVER=log`): dashboard, Compose, campaign detail, the public
-form, the empty state, `/health`, and a Sheets export with the workbook read back afterwards.
+29 Nov 2026 (commit `614d704`), then re-checked locally against the WhatsApp-only build:
+dashboard, Compose, the Templates page, campaign detail, the public form, the empty state,
+`/health`, and a Sheets export with the workbook read back afterwards.
 
-Sending is **simulated** while `SMS_DRIVER=log`: every message is written to `message_logs`
-with a `log_…` id. No phone receives anything yet — that needs a sender number on the Twilio
-account (see the end of this file).
+The app sends **WhatsApp only**, through CRM-Messaging, from Meta-approved templates. While
+`SMS_DRIVER=log` (no gateway token) every message is simulated: it is written to
+`message_logs` with a `log_…` id and no phone receives anything. The template process up to a
+real send is in `WHATSAPP-TEMPLATES.md`.
 
 ---
 
 ## Live site
 
-**https://school-reach.onrender.com** runs the same commit as this document, so what you see
-there is what this walkthrough describes:
+The live deployment runs the last published commit; the screens below describe the app in
+this repository (the WhatsApp-only build needs a redeploy to appear there):
 
 | What | Live |
 | --- | --- |
@@ -45,8 +47,11 @@ there is what this walkthrough describes:
    The blue chip shows **`3 recipients`** with the three demo contacts. The `0 recipients` state
    needs an empty contact list, so it is not visible on the live demo data. Opted-out and non-consenting contacts are excluded from that
    number *and* from the send; they show up on the campaign as **skipped** with a reason.
-   Pick a **Template**, edit the body if you like, optionally name the campaign, then click
-   **Send to 3** (the button label is always `Send to <count>`).
+   **All contacts (bulk)** is selected by default, so one click targets every number in the
+   list; **Filter the list** narrows by search, class, school or date first. Pick an
+   **approved** template (the body is fixed — WhatsApp delivers the approved text), optionally
+   name the campaign, then click **Send to 3** (the button label is always `Send to <count>`).
+   A template that is still pending is not offered; approve it on **Templates** first.
 
 5. **Watch the campaign** — it opens `/campaigns/<id>`:
    - **Progress** reads `3 of 3 processed · 0 failed`, status **completed**.
@@ -61,18 +66,20 @@ there is what this walkthrough describes:
 6. **Dashboard totals** — back on `/`, “Messages sent” now shows 3.
 
 7. **Uptime route** — https://school-reach.onrender.com/health returns 200:
-   `{"status":"ok","database":"postgres","sync":{"sheetsConfigured":true,…},"sms":{…}}`.
+   `{"status":"ok","database":"postgres","sync":{"sheetsConfigured":true,…},"whatsapp":{…}}`.
 
 8. **Google Sheets** — every form/dashboard submission is mirrored to **`SR_Students`** (one row
    per contact, updated in place) and appended to **`SR_Leads`**; a finished campaign appends its
-   rows to **`SR_Message_Log`**; a full export rewrites **`SR_Campaigns`**. Observed after one
+   rows to **`SR_Message_Log`**; a full export rewrites **`SR_Campaigns`** and
+   **`SR_Templates`** (tempName, approval state, variable order, body). Observed after one
    3-recipient campaign:
 
    ```
-   SR_Students  3 rows   contact +919990090003
-   SR_Leads     3 rows   contact +919990090003
-   SR_Campaigns 1 row    completed, total 3, sent 3
-   SR_Message_Log 3 rows contact +919990090003  status sent  sid log_8cb1d7769ad1fa37
+   SR_Students    3 rows   contact +919990090003
+   SR_Leads       3 rows   contact +919990090003
+   SR_Campaigns   1 row    completed, total 3, sent 3
+   SR_Templates   3 rows   pending / approved state per template
+   SR_Message_Log 3 rows   contact +919990090003  status sent  sid log_8cb1d7769ad1fa37
    ```
 
    The log tab keeps the number in E.164 with the leading `+`, written with
@@ -120,21 +127,21 @@ The same flow then works on the SQLite file `data/app.db`: students created, cam
 
 ---
 
-## Sender preflight (verified)
+## Sender state (`/health`)
 
-At startup the app asks Twilio whether `TWILIO_FROM` is really a number on the account, and says
-so once at boot instead of after the first campaign fails. Read-only; it is a warning, never a
-crash, and the same state is reported on `/health`:
+The app never exposes the token. It reports the driver and whether a gateway token exists:
 
 ```
-driver=log         health.sms = {"driver":"log","from":"+17372212163","checked":false,"verified":null,
-                                 "reason":"driver is log - no provider call"}
-driver=twilio      [sms] preflight: TWILIO_FROM +17372212163 is NOT on account ACdb4577… - sends will fail
-number on account  health.sms = {"driver":"twilio","checked":true,"verified":true,
-                                 "reason":"+1555… is on account AC…"}
-number missing     health.sms = {"driver":"twilio","checked":true,"verified":false,
-                                 "reason":"+1555… is not a phone number on account AC…"}
+driver=log      whatsapp = {"driver":"log","checked":false,"verified":null,
+                            "reason":"driver is log - no provider call"}
+token set       whatsapp = {"driver":"crm","checked":true,"verified":null,
+                            "reason":"gateway configured (https://app.crm-messaging.cloud/index.php/Api/sendMsg); the provider has no read-only check"}
+token missing   whatsapp = {"driver":"crm","checked":true,"verified":false,
+                            "reason":"WHATSAPP_API_TOKEN is not set - every send will fail"}
 ```
+
+`verified: null` is expected on the live gateway: it publishes no read-only endpoint, so a real
+test message is the only proof. The same state is logged once at boot as `[whatsapp] preflight: …`.
 
 ---
 
@@ -152,13 +159,22 @@ to delete” in **Remarks**.
 
 ## Still needed to reach a phone
 
-1. **A sender number on the Twilio account** — the account has **none** today, so
-   `TWILIO_FROM=+17372212163` fails the preflight. Buy an SMS-capable number
-   (Twilio Console → Phone Numbers → Buy a number) and put it in `TWILIO_FROM`.
-2. **Verified recipients while on trial** — a trial can only message numbers added as Caller IDs
-   (max 5), which is why parents' numbers fail until the account is upgraded.
-3. Upgrade the Twilio account (billing) and choose the India route: US sender (no DLT, random
-   short code, higher per-message cost) or an Indian sender with DLT registration, or WhatsApp
-   via Twilio.
+This app sends **WhatsApp through CRM-Messaging** (`SMS_DRIVER=crm`), not SMS: no DLT
+registration, but every message must be a Meta-approved template.
 
-`TWILIO_AUTH_TOKEN` is set in both `.env` and the Render environment.
+1. **Create the templates** in CRM-Messaging, exactly as listed in `WHATSAPP-TEMPLATES.md`
+   (`school_admission_open`, `school_fee_reminder`, `school_open_house_invite`). The app's
+   seeded rows already carry those tempNames.
+2. **Mark each one approved** on the **Templates** page once CRM-Messaging shows Approved.
+   Compose only offers approved templates.
+3. **Set `WHATSAPP_API_TOKEN`** in the Render environment (and `.env` locally), then
+   redeploy so the running instance picks it up.
+4. **Check `/health`** — `whatsapp.driver` should read `crm`, with
+   `reason: "gateway configured (…); the provider has no read-only check"`.
+5. **Send one test message** to a number you control before messaging parents.
+
+New templates can be added from the dashboard at any time (Templates → Add a template); each
+starts as pending and becomes sendable only after you mark it approved.
+
+Until the token is set the app runs the `log` driver, so everything stays demoable and
+nothing leaves the server.

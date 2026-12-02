@@ -1,33 +1,36 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { api, encodeFilters } from '../lib/api.js';
 import Filters from '../components/Filters.jsx';
 
-const MERGE_TAGS = [
-  { key: 'student_name', label: 'Student' },
-  { key: 'father_name', label: 'Father' },
-  { key: 'class_name', label: 'Class' },
-  { key: 'school_name', label: 'School' },
-];
+const EMPTY_FILTERS = {
+  q: '',
+  class_name: '',
+  school_name: '',
+  from: '',
+  to: '',
+  last_status: '',
+  opted_out: '',
+};
+
+const MERGE_LABELS = {
+  student_name: 'student name',
+  father_name: "father's name",
+  class_name: 'class',
+  school_name: 'school name',
+  dob: 'date of birth',
+  contact_number: 'contact number',
+  father_occupation: "father's occupation",
+};
 
 export default function Compose({ meta }) {
   const navigate = useNavigate();
-  const bodyRef = useRef(null);
 
-  const [filters, setFilters] = useState({
-    q: '',
-    class_name: '',
-    school_name: '',
-    from: '',
-    to: '',
-    last_status: '',
-    opted_out: '',
-  });
+  const [mode, setMode] = useState('all');
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [options, setOptions] = useState({ classes: [], schools: [] });
   const [templates, setTemplates] = useState([]);
   const [templateId, setTemplateId] = useState('');
-  const [body, setBody] = useState('');
-  const [channel, setChannel] = useState('sms');
   const [name, setName] = useState('');
   const [audience, setAudience] = useState({ count: 0, sample: null });
   const [preview, setPreview] = useState('');
@@ -38,24 +41,33 @@ export default function Compose({ meta }) {
   const sender = meta?.sender;
   const driverIsLog = sender?.driver === 'log';
 
+  const approved = useMemo(
+    () => templates.filter((template) => template.approval_status === 'approved'),
+    [templates],
+  );
+  const pendingCount = templates.length - approved.length;
+  const activeTemplate = approved.find((row) => String(row.id) === String(templateId)) || null;
+  const body = activeTemplate?.body || '';
+  const variables = activeTemplate?.variables || [];
+
   useEffect(() => {
     api('/students/options').then(setOptions).catch(() => {});
     api('/templates')
-      .then((data) => {
-        setTemplates(data.rows);
-        if (data.rows.length) {
-          setTemplateId(String(data.rows[0].id));
-          setBody(data.rows[0].body);
-        }
-      })
+      .then((data) => setTemplates(data.rows))
       .catch(() => {});
   }, []);
+
+  // Keep one approved template selected; an unapproved one can never be sent.
+  useEffect(() => {
+    if (approved.some((template) => String(template.id) === String(templateId))) return;
+    setTemplateId(approved[0] ? String(approved[0].id) : '');
+  }, [approved, templateId]);
 
   // The send endpoint always skips opted-out and non-consenting contacts, so the
   // live count has to apply the same exclusions or it promises more than it sends.
   const sendableFilters = useMemo(
-    () => ({ ...filters, opted_out: 'no', consent: 'yes' }),
-    [filters],
+    () => (mode === 'all' ? { ...EMPTY_FILTERS, opted_out: 'no', consent: 'yes' } : { ...filters, opted_out: 'no', consent: 'yes' }),
+    [filters, mode],
   );
   const filterQuery = useMemo(() => encodeFilters(sendableFilters).toString(), [sendableFilters]);
 
@@ -88,33 +100,6 @@ export default function Compose({ meta }) {
     return () => clearTimeout(timer);
   }, [body, audience.sample?.id]);
 
-  const chooseTemplate = (event) => {
-    const id = event.target.value;
-    setTemplateId(id);
-    const template = templates.find((row) => String(row.id) === id);
-    if (template) {
-      setBody(template.body);
-      setChannel(template.channel === 'whatsapp' ? 'whatsapp' : 'sms');
-    }
-  };
-
-  const insertTag = (tag) => {
-    const token = `{{${tag}}}`;
-    const textarea = bodyRef.current;
-    if (!textarea) {
-      setBody((prev) => prev + token);
-      return;
-    }
-    const start = textarea.selectionStart ?? body.length;
-    const end = textarea.selectionEnd ?? body.length;
-    const next = body.slice(0, start) + token + body.slice(end);
-    setBody(next);
-    requestAnimationFrame(() => {
-      textarea.focus();
-      textarea.setSelectionRange(start + token.length, start + token.length);
-    });
-  };
-
   const send = async () => {
     setError('');
     setBusy(true);
@@ -122,7 +107,11 @@ export default function Compose({ meta }) {
     try {
       const created = await api('/campaigns', {
         method: 'POST',
-        body: { name, channel, body, templateId: templateId || null, ...filters },
+        body: {
+          name,
+          templateId,
+          ...(mode === 'filtered' ? filters : {}),
+        },
       });
 
       const campaign = created.campaign;
@@ -151,19 +140,41 @@ export default function Compose({ meta }) {
       <header className="page-head">
         <div>
           <h1>Compose</h1>
-          <p className="muted">Pick the audience, choose a registered template, and send.</p>
+          <p className="muted">Send an approved WhatsApp template to the parents in this list.</p>
+        </div>
+        <div className="page-actions">
+          <Link className="btn ghost" to="/templates">
+            Manage templates
+          </Link>
         </div>
       </header>
 
       {driverIsLog && (
         <div className="banner">
-          <strong>Simulated sending.</strong> No gateway is connected, so messages are written to the log
-          with status <span className="mono">sent</span>. Set <span className="mono">SMS_DRIVER</span> and the
-          Twilio keys to go live — Indian SMS also needs DLT-approved templates.
+          <strong>Simulated sending.</strong> No gateway is connected, so messages are written to the
+          log with status <span className="mono">sent</span>. Set{' '}
+          <span className="mono">SMS_DRIVER=crm</span>,{' '}
+          <span className="mono">WHATSAPP_API_URL</span> and{' '}
+          <span className="mono">WHATSAPP_API_TOKEN</span> to send real WhatsApp messages.
+        </div>
+      )}
+
+      {!driverIsLog && sender?.driver === 'crm' && sender.configured === false && (
+        <div className="alert error">
+          <strong>WhatsApp is not connected.</strong> <span className="mono">WHATSAPP_API_TOKEN</span>{' '}
+          is missing, so every send will fail. See <span className="mono">WHATSAPP-TEMPLATES.md</span>.
         </div>
       )}
 
       {error && <div className="alert error">{error}</div>}
+
+      {!approved.length && (
+        <div className="banner">
+          <strong>No approved template yet.</strong> Add one on the{' '}
+          <Link to="/templates">Templates</Link> page and mark it approved once CRM-Messaging shows
+          it approved by Meta. WhatsApp cannot deliver unapproved text.
+        </div>
+      )}
 
       <div className="compose">
         <section className="card">
@@ -171,13 +182,37 @@ export default function Compose({ meta }) {
             <h2>Audience</h2>
             <span className="audience-count">{audience.count} recipients</span>
           </header>
-          <Filters
-            value={filters}
-            onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
-            options={options}
-            showStatus={false}
-            showConsent={false}
-          />
+
+          <div className="toggle-group">
+            <button
+              type="button"
+              className={mode === 'all' ? 'seg active' : 'seg'}
+              onClick={() => setMode('all')}
+            >
+              All contacts (bulk)
+            </button>
+            <button
+              type="button"
+              className={mode === 'filtered' ? 'seg active' : 'seg'}
+              onClick={() => setMode('filtered')}
+            >
+              Filter the list
+            </button>
+          </div>
+
+          {mode === 'filtered' ? (
+            <Filters
+              value={filters}
+              onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
+              options={options}
+              showStatus={false}
+              showConsent={false}
+            />
+          ) : (
+            <p className="muted small">
+              Every contact added by the public form, the dashboard or the Google Sheet mirror.
+            </p>
+          )}
           <p className="muted small">
             Opted-out and non-consenting contacts are excluded automatically.
           </p>
@@ -190,10 +225,15 @@ export default function Compose({ meta }) {
           </header>
 
           <div className="field">
-            <label htmlFor="template">Template</label>
-            <select id="template" className="input" value={templateId} onChange={chooseTemplate}>
-              <option value="">Custom message</option>
-              {templates.map((template) => (
+            <label htmlFor="template">Approved template</label>
+            <select
+              id="template"
+              className="input"
+              value={templateId}
+              onChange={(event) => setTemplateId(event.target.value)}
+            >
+              {!approved.length && <option value="">No approved template</option>}
+              {approved.map((template) => (
                 <option key={template.id} value={template.id}>
                   {template.name}
                 </option>
@@ -201,43 +241,31 @@ export default function Compose({ meta }) {
             </select>
           </div>
 
-          <div className="toggle-group">
-            <button
-              type="button"
-              className={channel === 'sms' ? 'seg active' : 'seg'}
-              onClick={() => setChannel('sms')}
-            >
-              SMS
-            </button>
-            <button
-              type="button"
-              className={channel === 'whatsapp' ? 'seg active' : 'seg'}
-              onClick={() => setChannel('whatsapp')}
-            >
-              WhatsApp
-            </button>
-          </div>
-
           <div className="field">
-            <label htmlFor="body">Message body</label>
+            <label htmlFor="body">Message body (fixed by the approved template)</label>
             <textarea
               id="body"
-              ref={bodyRef}
               className="input"
               rows={6}
               value={body}
-              onChange={(event) => setBody(event.target.value)}
-              placeholder="Dear Parent, …"
+              readOnly
+              placeholder="Add and approve a template first."
             />
           </div>
 
-          <div className="tags">
-            {MERGE_TAGS.map((tag) => (
-              <button key={tag.key} type="button" className="tag" onClick={() => insertTag(tag.key)}>
-                + {tag.label}
-              </button>
-            ))}
-          </div>
+          {activeTemplate ? (
+            <p className="muted small">
+              WhatsApp sends the approved template{' '}
+              <span className="mono">{activeTemplate.provider_template}</span>, so this text is fixed.
+              Variables: {variables.length ? variables.map((field, index) => `${index + 1}: ${MERGE_LABELS[field] || field}`).join(' · ') : 'none'}
+            </p>
+          ) : (
+            <p className="muted small">
+              {pendingCount
+                ? `${pendingCount} template(s) are waiting to be marked approved.`
+                : 'Add a template on the Templates page to get started.'}
+            </p>
+          )}
 
           <div className="field">
             <label htmlFor="campaign-name">Campaign name</label>
@@ -251,19 +279,20 @@ export default function Compose({ meta }) {
           </div>
 
           <div className="preview">
-            <span className="micro">Preview {audience.sample ? `for ${audience.sample.student_name}` : ''}</span>
-            <p>{preview || 'Type a message to see it rendered with real contact data.'}</p>
+            <span className="micro">
+              Preview {audience.sample ? `for ${audience.sample.student_name}` : ''}
+            </span>
+            <p>{preview || 'Pick an approved template to see it rendered with real contact data.'}</p>
           </div>
 
           <div className="send-row">
             <span className="muted small">
-              {body.length} characters · {body.length > 160 ? Math.ceil(body.length / 153) : 1} SMS segment
-              {body.length > 160 ? 's' : ''}
+              {activeTemplate ? 'Billed as 1 WhatsApp message per recipient' : 'Pick an approved template to send'}
             </span>
             <button
               type="button"
               className="btn primary"
-              disabled={busy || !body.trim() || audience.count === 0}
+              disabled={busy || !activeTemplate || audience.count === 0}
               onClick={send}
             >
               {busy ? 'Sending…' : `Send to ${audience.count}`}

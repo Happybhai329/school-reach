@@ -27,7 +27,7 @@ const PG_DDL = [
   `CREATE TABLE IF NOT EXISTS campaigns (
      id BIGSERIAL PRIMARY KEY,
      name TEXT NOT NULL,
-     channel TEXT NOT NULL DEFAULT 'sms',
+     channel TEXT NOT NULL DEFAULT 'whatsapp',
      template_id BIGINT,
      body TEXT NOT NULL,
      filters_json TEXT,
@@ -43,7 +43,7 @@ const PG_DDL = [
      campaign_id BIGINT NOT NULL,
      student_id BIGINT,
      contact_number TEXT NOT NULL,
-     channel TEXT NOT NULL DEFAULT 'sms',
+     channel TEXT NOT NULL DEFAULT 'whatsapp',
      provider_sid TEXT,
      status TEXT NOT NULL DEFAULT 'queued',
      error TEXT,
@@ -57,8 +57,9 @@ const PG_DDL = [
      id BIGSERIAL PRIMARY KEY,
      name TEXT NOT NULL,
      body TEXT NOT NULL,
-     dlt_template_id TEXT,
-     channel TEXT NOT NULL DEFAULT 'sms',
+     provider_template TEXT,
+     channel TEXT NOT NULL DEFAULT 'whatsapp',
+     approval_status TEXT NOT NULL DEFAULT 'pending',
      active BOOLEAN NOT NULL DEFAULT TRUE,
      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -93,7 +94,7 @@ const SQLITE_DDL = [
   `CREATE TABLE IF NOT EXISTS campaigns (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      name TEXT NOT NULL,
-     channel TEXT NOT NULL DEFAULT 'sms',
+     channel TEXT NOT NULL DEFAULT 'whatsapp',
      template_id INTEGER,
      body TEXT NOT NULL,
      filters_json TEXT,
@@ -109,7 +110,7 @@ const SQLITE_DDL = [
      campaign_id INTEGER NOT NULL,
      student_id INTEGER,
      contact_number TEXT NOT NULL,
-     channel TEXT NOT NULL DEFAULT 'sms',
+     channel TEXT NOT NULL DEFAULT 'whatsapp',
      provider_sid TEXT,
      status TEXT NOT NULL DEFAULT 'queued',
      error TEXT,
@@ -123,8 +124,9 @@ const SQLITE_DDL = [
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      name TEXT NOT NULL,
      body TEXT NOT NULL,
-     dlt_template_id TEXT,
-     channel TEXT NOT NULL DEFAULT 'sms',
+     provider_template TEXT,
+     channel TEXT NOT NULL DEFAULT 'whatsapp',
+     approval_status TEXT NOT NULL DEFAULT 'pending',
      active INTEGER NOT NULL DEFAULT 1,
      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -149,7 +151,14 @@ const INDEXES = [
   'CREATE INDEX IF NOT EXISTS message_logs_provider_sid_idx ON message_logs (provider_sid)',
 ];
 
-const TEMPLATE_COLUMNS = ['name', 'body', 'dlt_template_id', 'channel', 'active'];
+const TEMPLATE_COLUMNS = [
+  'name',
+  'body',
+  'provider_template',
+  'channel',
+  'approval_status',
+  'active',
+];
 
 export async function createTables() {
   const debug = String(process.env.DB_DEBUG || '') === '1';
@@ -162,16 +171,71 @@ export async function createTables() {
     if (debug) console.log('[schema]', statement);
     await exec(statement, { retries: 2 });
   }
+  await ensureTemplateColumns(debug);
   await seedTemplates();
 }
 
-async function seedTemplates() {
-  const rows = await query('SELECT COUNT(*) AS count FROM templates');
-  const count = Number(rows[0]?.count || 0);
-  if (count > 0) return;
+/**
+ * CREATE TABLE IF NOT EXISTS never adds a column to a table that already
+ * exists, so the WhatsApp columns are added in place on older installs (the
+ * live Postgres schema already has rows). Idempotent; no data is rewritten
+ * beyond normalising legacy empty values.
+ */
+async function ensureTemplateColumns(debug = false) {
+  const added = [];
 
+  if (getDbType() === 'postgres') {
+    await exec('ALTER TABLE templates ADD COLUMN IF NOT EXISTS provider_template TEXT', {
+      retries: 2,
+    });
+    await exec(
+      "ALTER TABLE templates ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'pending'",
+      { retries: 2 },
+    );
+  } else {
+    const columns = await query('PRAGMA table_info(templates)');
+    const names = new Set(columns.map((column) => column.name));
+    if (!names.has('provider_template')) {
+      await exec('ALTER TABLE templates ADD COLUMN provider_template TEXT');
+      added.push('provider_template');
+    }
+    if (!names.has('approval_status')) {
+      await exec("ALTER TABLE templates ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'pending'");
+      added.push('approval_status');
+    }
+    if (added.length && debug) console.log(`[schema] templates columns added: ${added.join(', ')}`);
+  }
+
+  // Older seeds wrote '' for "no approved template". Normalise it to NULL so
+  // IS NULL reliably means "not linked to a provider template". Idempotent.
+  await exec("UPDATE templates SET provider_template = NULL WHERE provider_template = ''");
+  await exec("UPDATE templates SET approval_status = 'pending' WHERE approval_status IS NULL OR approval_status = ''");
+  // The app is WhatsApp-only now: SMS rows stay for history but are hidden.
+  await exec("UPDATE templates SET active = FALSE WHERE channel IS NOT NULL AND channel <> 'whatsapp'");
+}
+
+async function seedTemplates() {
   // Only runs when the table is empty, so a plain insert is safe here and
   // avoids needing a UNIQUE constraint on template names.
-  await batchInsert('templates', TEMPLATE_COLUMNS, [...DEFAULT_TEMPLATES]);
-  console.log(`[db] Seeded ${DEFAULT_TEMPLATES.length} message templates`);
+  const rows = await query('SELECT COUNT(*) AS count FROM templates');
+  const count = Number(rows[0]?.count || 0);
+  if (count === 0) {
+    await batchInsert('templates', TEMPLATE_COLUMNS, [...DEFAULT_TEMPLATES]);
+    console.log(`[db] Seeded ${DEFAULT_TEMPLATES.length} message templates`);
+    return;
+  }
+
+  // Existing installs predate WhatsApp: add the approved-template rows that are
+  // missing, matched by their provider template name so re-running is a no-op.
+  let added = 0;
+  for (const template of DEFAULT_TEMPLATES) {
+    if (!template.provider_template) continue;
+    const existing = await query('SELECT id FROM templates WHERE provider_template = $1', [
+      template.provider_template,
+    ]);
+    if (existing.length) continue;
+    await batchInsert('templates', TEMPLATE_COLUMNS, [template]);
+    added += 1;
+  }
+  if (added) console.log(`[db] Added ${added} WhatsApp templates`);
 }

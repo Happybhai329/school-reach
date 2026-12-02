@@ -38,7 +38,7 @@ export default function Login({ onLogin }) {
         <ul className="auth-points">
           <li>Public admission form with the nine fields you need</li>
           <li>Filterable dashboard with CSV export</li>
-          <li>Template-based SMS or WhatsApp with per-recipient logs</li>
+          <li>Approved WhatsApp templates with per-recipient logs</li>
         </ul>
       </div>
 
