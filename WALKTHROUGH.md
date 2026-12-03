@@ -7,10 +7,10 @@ state, `/health`, and a Sheets export with the workbook read back afterwards.
 
 The app sends **WhatsApp only**, through CRM-Messaging, from Meta-approved templates. Access is
 now by **employee ID**: sign in with the ID from the department sheet and only an `Active` row is
-accepted. The entry form is a staff screen behind that sign-in, not a public page. The sign-in,
-the staff-only entry form, the template-send-on-submit and the Compose name suggestions described
-below are in the current local build and **not yet deployed** — the live site still serves
-`1d6c542`. While `SMS_DRIVER=log` (no gateway token) every message is simulated: it is written to
+accepted. The entry form is a staff screen behind that sign-in, not a public page. The sign-in, the
+staff-only entry form, the template-send-on-submit and the Compose name suggestions described
+below were deployed live on 3 Dec 2026 (commit `db5f09a`) and checked against the live API. While
+`SMS_DRIVER=log` (no gateway token) every message is simulated: it is written to
 `message_logs` with a `log_…` id and no phone receives anything. The template process up to a
 real send is in `WHATSAPP-TEMPLATES.md`.
 
@@ -18,14 +18,13 @@ real send is in `WHATSAPP-TEMPLATES.md`.
 
 ## Live site
 
-The live deployment runs commit `1d6c542` — the WhatsApp-only build with the six seeded
-templates. The employee sign-in and staff entry form are newer than that deployment; the rows
-below marked *(local build)* are what the current code shows.
+The live deployment runs commit `db5f09a` — the WhatsApp-only build with the employee-ID
+gate, the six seeded templates and the staff entry form.
 
-| What | Live / current build |
+| What | Live |
 | --- | --- |
-| Sign-in | *(local build)* Employee ID card; an unknown ID is refused, a Resigned ID says so |
-| Empty dashboard wording | *(local build)* “No contacts yet” + “Use Add student above, or fill in the entry form to start collecting details.” |
+| Sign-in | Employee ID card; an unknown ID is refused, a Resigned ID says so |
+| Empty dashboard wording | “No contacts yet” + “Use Add student above, or fill in the entry form to start collecting details.” |
 | Campaign detail columns | Student · Contact · Status · **Provider id** · Sent at · Message sent |
 | Phone format in `SR_Message_Log` | `+919990090003` (written with `RAW` so Sheets keeps the `+`) |
 | Sync when Sheets is off / rejected | **200** with `{"status":"not_configured"}` or `{"status":"error"}` plus the reason in the log |
