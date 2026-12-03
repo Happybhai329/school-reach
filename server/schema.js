@@ -68,7 +68,9 @@ const PG_DDL = [
      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
    )`,
-  `CREATE TABLE IF NOT EXISTS employees (
+  // sr_ prefix: the shared school_reach schema already holds another app's
+  // "employees" table, so this roster keeps its own name and never touches it.
+  `CREATE TABLE IF NOT EXISTS sr_employees (
      employee_id TEXT PRIMARY KEY,
      name TEXT NOT NULL,
      department TEXT,
@@ -148,7 +150,7 @@ const SQLITE_DDL = [
      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
    )`,
-  `CREATE TABLE IF NOT EXISTS employees (
+  `CREATE TABLE IF NOT EXISTS sr_employees (
      employee_id TEXT PRIMARY KEY,
      name TEXT NOT NULL,
      department TEXT,
@@ -196,13 +198,18 @@ export async function createTables() {
     if (debug) console.log('[schema]', statement.match(/CREATE TABLE IF NOT EXISTS (\w+)/)?.[1] || 'ddl');
     await exec(statement, { retries: 2 });
   }
+  // Column migrations run before the index list: an index over a column that
+  // an older table does not have yet fails, and on Postgres that stops the
+  // server from booting (the live students table predates
+  // created_by_employee_id).
+  await ensureTemplateColumns(debug);
+  await ensureMessageLogColumns(debug);
+  await ensureStudentColumns(debug);
+
   for (const statement of INDEXES) {
     if (debug) console.log('[schema]', statement);
     await exec(statement, { retries: 2 });
   }
-  await ensureTemplateColumns(debug);
-  await ensureMessageLogColumns(debug);
-  await ensureStudentColumns(debug);
   await seedTemplates();
   await seedEmployees();
 }
@@ -294,14 +301,14 @@ async function ensureStudentColumns(debug = false) {
  * next start without touching the contacts they added.
  */
 async function seedEmployees() {
-  const rows = await query('SELECT employee_id FROM employees');
+  const rows = await query('SELECT employee_id FROM sr_employees');
   const known = new Set(rows.map((row) => row.employee_id));
   let added = 0;
 
   for (const employee of EMPLOYEE_ROSTER) {
     if (known.has(employee.employee_id)) {
       await query(
-        `UPDATE employees
+        `UPDATE sr_employees
             SET name = $1, department = $2, sub_department = $3, role = $4,
                 status = $5, updated_at = CURRENT_TIMESTAMP
           WHERE employee_id = $6`,
@@ -317,7 +324,7 @@ async function seedEmployees() {
       continue;
     }
     await batchInsert(
-      'employees',
+      'sr_employees',
       ['employee_id', 'name', 'department', 'sub_department', 'role', 'status'],
       [employee],
     );

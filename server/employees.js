@@ -117,6 +117,6 @@ export function isActiveEmployee(employee) {
 export async function findEmployeeById(value) {
   const employeeId = normalizeEmployeeId(value);
   if (!employeeId) return null;
-  const rows = await query('SELECT * FROM employees WHERE employee_id = $1', [employeeId]);
+  const rows = await query('SELECT * FROM sr_employees WHERE employee_id = $1', [employeeId]);
   return rows[0] || null;
 }
