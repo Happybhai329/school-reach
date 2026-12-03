@@ -1,8 +1,9 @@
 import { exec, getDbType, query, batchInsert } from './db.js';
 import { DEFAULT_TEMPLATES } from './templates.js';
+import { EMPLOYEE_ROSTER } from './employees.js';
 
 // Only the tables this app owns. It does not read anyone else's data: contacts
-// arrive from the public form, and Google Sheets is a mirror of these tables.
+// arrive from the staff entry form, and Google Sheets is a mirror of these tables.
 const PG_DDL = [
   `CREATE TABLE IF NOT EXISTS students (
      id BIGSERIAL PRIMARY KEY,
@@ -18,6 +19,7 @@ const PG_DDL = [
      consent BOOLEAN NOT NULL DEFAULT TRUE,
      opted_out BOOLEAN NOT NULL DEFAULT FALSE,
      source TEXT NOT NULL DEFAULT 'form',
+     created_by_employee_id TEXT,
      last_message_status TEXT,
      last_message_at TIMESTAMPTZ,
      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -66,6 +68,16 @@ const PG_DDL = [
      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
    )`,
+  `CREATE TABLE IF NOT EXISTS employees (
+     employee_id TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     department TEXT,
+     sub_department TEXT,
+     role TEXT,
+     status TEXT NOT NULL DEFAULT 'Active',
+     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+   )`,
   `CREATE TABLE IF NOT EXISTS sync_meta (
      key TEXT PRIMARY KEY,
      value TEXT,
@@ -88,6 +100,7 @@ const SQLITE_DDL = [
      consent INTEGER NOT NULL DEFAULT 1,
      opted_out INTEGER NOT NULL DEFAULT 0,
      source TEXT NOT NULL DEFAULT 'form',
+     created_by_employee_id TEXT,
      last_message_status TEXT,
      last_message_at TEXT,
      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -135,6 +148,16 @@ const SQLITE_DDL = [
      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
    )`,
+  `CREATE TABLE IF NOT EXISTS employees (
+     employee_id TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     department TEXT,
+     sub_department TEXT,
+     role TEXT,
+     status TEXT NOT NULL DEFAULT 'Active',
+     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+   )`,
   `CREATE TABLE IF NOT EXISTS sync_meta (
      key TEXT PRIMARY KEY,
      value TEXT,
@@ -148,6 +171,7 @@ const INDEXES = [
   'CREATE INDEX IF NOT EXISTS students_created_at_idx ON students (created_at)',
   'CREATE INDEX IF NOT EXISTS students_opted_out_idx ON students (opted_out)',
   'CREATE INDEX IF NOT EXISTS students_last_status_idx ON students (last_message_status)',
+  'CREATE INDEX IF NOT EXISTS students_created_by_idx ON students (created_by_employee_id)',
   'CREATE INDEX IF NOT EXISTS campaigns_created_at_idx ON campaigns (created_at)',
   'CREATE INDEX IF NOT EXISTS message_logs_campaign_status_idx ON message_logs (campaign_id, status)',
   'CREATE INDEX IF NOT EXISTS message_logs_contact_idx ON message_logs (contact_number)',
@@ -178,7 +202,9 @@ export async function createTables() {
   }
   await ensureTemplateColumns(debug);
   await ensureMessageLogColumns(debug);
+  await ensureStudentColumns(debug);
   await seedTemplates();
+  await seedEmployees();
 }
 
 /**
@@ -245,6 +271,60 @@ async function ensureMessageLogColumns(debug = false) {
     await exec('ALTER TABLE message_logs ADD COLUMN provider_body TEXT');
     if (debug) console.log('[schema] message_logs column added: provider_body');
   }
+}
+
+/** Who on the staff sheet entered this contact; added in place on older installs. */
+async function ensureStudentColumns(debug = false) {
+  if (getDbType() === 'postgres') {
+    await exec('ALTER TABLE students ADD COLUMN IF NOT EXISTS created_by_employee_id TEXT', {
+      retries: 2,
+    });
+    return;
+  }
+  const columns = await query('PRAGMA table_info(students)');
+  if (!columns.some((column) => column.name === 'created_by_employee_id')) {
+    await exec('ALTER TABLE students ADD COLUMN created_by_employee_id TEXT');
+    if (debug) console.log('[schema] students column added: created_by_employee_id');
+  }
+}
+
+/**
+ * Mirror the staff sheet into the employees table. Rows are matched by employee
+ * ID, so a status change on the sheet (an employee resigns) takes effect on the
+ * next start without touching the contacts they added.
+ */
+async function seedEmployees() {
+  const rows = await query('SELECT employee_id FROM employees');
+  const known = new Set(rows.map((row) => row.employee_id));
+  let added = 0;
+
+  for (const employee of EMPLOYEE_ROSTER) {
+    if (known.has(employee.employee_id)) {
+      await query(
+        `UPDATE employees
+            SET name = $1, department = $2, sub_department = $3, role = $4,
+                status = $5, updated_at = CURRENT_TIMESTAMP
+          WHERE employee_id = $6`,
+        [
+          employee.name,
+          employee.department,
+          employee.sub_department,
+          employee.role,
+          employee.status,
+          employee.employee_id,
+        ],
+      );
+      continue;
+    }
+    await batchInsert(
+      'employees',
+      ['employee_id', 'name', 'department', 'sub_department', 'role', 'status'],
+      [employee],
+    );
+    added += 1;
+  }
+
+  if (added) console.log(`[db] Added ${added} employee rows from the staff sheet`);
 }
 
 async function seedTemplates() {

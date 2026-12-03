@@ -27,6 +27,9 @@ const DB_FILES = ['data/app.db', 'data/app.db-wal', 'data/app.db-shm'].map((file
 );
 
 const checks = [];
+// Filled by the sign-in step below; every later API call carries it.
+let sessionCookie = '';
+const SIGNED_IN_EMPLOYEE = 'TPC2529SG';
 
 function assert(condition, label, detail = '') {
   if (!condition) throw new Error(`${label}${detail ? `: ${detail}` : ''}`);
@@ -38,7 +41,10 @@ async function request(route, { method = 'GET', body, raw = false } = {}) {
   const response = await fetch(`${BASE}${route}`, {
     method,
     redirect: 'manual',
-    headers: body ? { 'Content-Type': 'application/json' } : {},
+    headers: {
+      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(sessionCookie ? { cookie: sessionCookie } : {}),
+    },
     body: body ? JSON.stringify(body) : undefined,
   });
   const text = await response.text();
@@ -200,8 +206,28 @@ try {
     logs.find((line) => line.includes('Seeded')) || '',
   );
 
+  const blockedBeforeLogin = await request('/api/templates');
+  assert(
+    blockedBeforeLogin.status === 401,
+    'the API refuses an unauthenticated request',
+    `HTTP ${blockedBeforeLogin.status}`,
+  );
+
+  const login = await request('/api/auth/login', {
+    method: 'POST',
+    body: { employeeId: SIGNED_IN_EMPLOYEE },
+  });
+  assert(login.status === 200, 'an Active employee ID signs in', `HTTP ${login.status}`);
+  assert(
+    login.json?.employee?.employee_id === SIGNED_IN_EMPLOYEE,
+    'the session names the roster row used',
+    login.json?.employee?.employee_id,
+  );
+  sessionCookie = (login.headers.get('set-cookie') || '').split(';')[0];
+  assert(/sr_session=/.test(sessionCookie), 'the sign-in set a session cookie');
+
   const templates = await request('/api/templates');
-  assert(templates.status === 200, 'GET /api/templates returns 200');
+  assert(templates.status === 200, 'GET /api/templates returns 200 once signed in');
   const seeded = templates.json.rows.find(
     (row) => row.provider_template === 'prime_classes_thank_you_entrance',
   );

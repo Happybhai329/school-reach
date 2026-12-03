@@ -33,6 +33,7 @@ export default function Compose({ meta }) {
   const [templateId, setTemplateId] = useState('');
   const [name, setName] = useState('');
   const [audience, setAudience] = useState({ count: 0, sample: null });
+  const [suggestions, setSuggestions] = useState([]);
   const [preview, setPreview] = useState({ rendered: '', missing: [] });
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState('');
@@ -83,6 +84,36 @@ export default function Compose({ meta }) {
       cancelled = true;
     };
   }, [filterQuery, sendableFilters]);
+
+  // Live name suggestions inside the filtered audience. They respect the class
+  // and school already chosen, so they suggest only parents this campaign can
+  // actually reach, and a click pins the search to that exact name.
+  useEffect(() => {
+    const q = String(filters.q || '').trim();
+    if (mode !== 'filtered' || q.length < 2) {
+      setSuggestions([]);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api(
+        `/students?${encodeFilters(
+          { q, class_name: filters.class_name, school_name: filters.school_name },
+          { pageSize: 6 },
+        ).toString()}`,
+      )
+        .then((data) => {
+          if (!cancelled) setSuggestions(data.rows || []);
+        })
+        .catch(() => {
+          if (!cancelled) setSuggestions([]);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [mode, filters.q, filters.class_name, filters.school_name]);
 
   useEffect(() => {
     if (!body) {
@@ -142,7 +173,7 @@ export default function Compose({ meta }) {
       <header className="page-head">
         <div>
           <h1>Compose</h1>
-          <p className="muted">Send an approved WhatsApp template to the parents in this list.</p>
+          <p className="muted">Send an approved WhatsApp template to the parents in this list. Start typing a name to pick one.</p>
         </div>
         <div className="page-actions">
           <Link className="btn ghost" to="/templates">
@@ -209,10 +240,19 @@ export default function Compose({ meta }) {
               options={options}
               showStatus={false}
               showConsent={false}
+              suggestions={suggestions}
+              onPickSuggestion={(student) =>
+                setFilters((prev) => ({
+                  ...prev,
+                  q: student.student_name,
+                  class_name: student.class_name || prev.class_name,
+                  school_name: student.school_name || prev.school_name,
+                }))
+              }
             />
           ) : (
             <p className="muted small">
-              Every contact added by the public form, the dashboard or the Google Sheet mirror.
+              Every contact entered by the team, from the entry form or the dashboard.
             </p>
           )}
           <p className="muted small">

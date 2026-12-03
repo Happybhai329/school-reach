@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom';
 
 const NAV = [
   { to: '/', label: 'Dashboard', end: true, icon: 'grid' },
+  { to: '/form', label: 'Entry form', icon: 'spark' },
   { to: '/compose', label: 'Compose', icon: 'send' },
   { to: '/templates', label: 'Templates', icon: 'doc' },
   { to: '/campaigns', label: 'Campaigns', icon: 'history' },
@@ -23,7 +24,7 @@ function Icon({ name }) {
   );
 }
 
-export default function Shell({ meta }) {
+export default function Shell({ meta, employee, onSignOut }) {
   const driver = meta?.sender?.driver;
 
   return (
@@ -52,16 +53,22 @@ export default function Shell({ meta }) {
         </nav>
 
         <div className="sidebar-foot">
-          <a className="nav-item subtle" href="/apply" target="_blank" rel="noreferrer">
-            <Icon name="spark" />
-            Open public form
-          </a>
-
-          <div className={`sender-badge ${driver === 'log' ? 'warn' : 'ok'}`}>
+          <div className="sender-badge ok">
             <span className="dot" />
             {meta?.sender?.driverLabel || 'Checking sender…'}
+            {driver === 'log' ? ' (simulated)' : ''}
           </div>
 
+          {employee && (
+            <div className="session">
+              <span className="session-id mono">{employee.employee_id}</span>
+              <span className="session-name">{employee.name}</span>
+              <button type="button" className="link-btn" onClick={onSignOut}>
+                <Icon name="out" />
+                Sign out
+              </button>
+            </div>
+          )}
         </div>
       </aside>
 

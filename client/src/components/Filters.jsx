@@ -7,8 +7,13 @@ export default function Filters({
   actions,
   showStatus = true,
   showConsent = true,
+  // Optional name autocomplete: the parent supplies matches for what is typed
+  // and handles a pick. Screens that pass nothing get the plain search box.
+  suggestions = [],
+  onPickSuggestion,
 }) {
   const [search, setSearch] = useState(value.q || '');
+  const [picked, setPicked] = useState(false);
 
   useEffect(() => {
     setSearch(value.q || '');
@@ -30,15 +35,41 @@ export default function Filters({
 
   return (
     <div className="filters">
-      <div className="field grow">
+      <div className="field grow suggest-field">
         <label htmlFor="filter-search">Search</label>
         <input
           id="filter-search"
           className="input"
           placeholder="Student, father, phone or school"
+          autoComplete="off"
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setPicked(false);
+          }}
         />
+        {onPickSuggestion && !picked && suggestions.length > 0 && (
+          <ul className="suggest-list" role="listbox" aria-label="Matching contacts">
+            {suggestions.map((student) => (
+              <li key={student.id}>
+                <button
+                  type="button"
+                  className="suggest-item"
+                  onClick={() => {
+                    setPicked(true);
+                    onPickSuggestion(student);
+                  }}
+                >
+                  <span className="suggest-name">{student.student_name}</span>
+                  <span className="suggest-meta">
+                    {[student.class_name, student.school_name].filter(Boolean).join(' · ') || 'No class'}
+                  </span>
+                  <span className="suggest-phone mono">{student.contact_number}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       <div className="field">

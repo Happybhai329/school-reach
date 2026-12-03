@@ -35,7 +35,7 @@ function buildRow(body) {
   return row;
 }
 
-/** Public form submission (also used by the dashboard "add student" modal). */
+/** Staff entry form submission (also used by the dashboard "add student" modal). */
 router.post('/', formLimiter, async (req, res) => {
   try {
     // Honeypot field: bots fill it, humans never see it.
@@ -55,12 +55,16 @@ router.post('/', formLimiter, async (req, res) => {
       row.contact_number,
     ]);
 
+    // The staff member who entered this contact. Only set when the request came
+    // through the employee gate, so every row is attributable to the sheet.
+    const enteredBy = req.employee?.employee_id || null;
+
     let student;
     let wasExisting = false;
 
     if (existing.length) {
-      // The public form is the same person filling it in again, so their record
-      // is updated. An admin creating a student from the dashboard expects a new
+      // The form is the same person filling it in again, so their record is
+      // updated. An admin creating a student from the dashboard expects a new
       // record, so an existing number is a conflict rather than a silent
       // overwrite of another family's details.
       if (row.source === 'dashboard') {
@@ -75,8 +79,9 @@ router.post('/', formLimiter, async (req, res) => {
         `UPDATE students SET
            student_name = $1, father_name = $2, dob = $3, class_name = $4,
            father_occupation = $5, school_name = $6, address = $7, remarks = $8,
-           consent = $9, source = $10, updated_at = CURRENT_TIMESTAMP
-         WHERE id = $11`,
+           consent = $9, source = $10, created_by_employee_id = $11,
+           updated_at = CURRENT_TIMESTAMP
+         WHERE id = $12`,
         [
           row.student_name,
           row.father_name,
@@ -88,6 +93,7 @@ router.post('/', formLimiter, async (req, res) => {
           row.remarks,
           row.consent,
           row.source,
+          enteredBy,
           id,
         ],
       );
@@ -96,8 +102,9 @@ router.post('/', formLimiter, async (req, res) => {
       [student] = await query(
         `INSERT INTO students
            (student_name, father_name, dob, class_name, father_occupation,
-            contact_number, school_name, address, remarks, consent, opted_out, source)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+            contact_number, school_name, address, remarks, consent, opted_out, source,
+            created_by_employee_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
          RETURNING *`,
         [
           row.student_name,
@@ -112,6 +119,7 @@ router.post('/', formLimiter, async (req, res) => {
           row.consent,
           row.opted_out,
           row.source,
+          enteredBy,
         ],
       );
     }

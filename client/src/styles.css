@@ -929,7 +929,7 @@ textarea.input {
   opacity: 0;
 }
 
-/* ---------- public form ---------- */
+/* ---------- sign-in & entry card ---------- */
 .public {
   min-height: 100vh;
   background:
@@ -1083,4 +1083,165 @@ textarea.input {
 .alert.success {
   background: #dcfce7;
   color: #166534;
+}
+
+/* ---------- employee sign-in ---------- */
+.login-card {
+  gap: 18px;
+  text-align: center;
+  align-items: center;
+}
+
+.login-card .brand-mark {
+  width: 46px;
+  height: 46px;
+  font-size: 16px;
+}
+
+.login-card h1 {
+  font-size: 22px;
+}
+
+.login-form {
+  width: 100%;
+  text-align: left;
+}
+
+.login-card > .muted {
+  max-width: 340px;
+}
+
+.session {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.session-id {
+  color: #a5b4fc;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+
+.session-name {
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.session .link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 0;
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.session .link-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.session .link-btn:hover {
+  color: #fff;
+}
+
+/* ---------- entry form ---------- */
+.entry {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  display: block;
+}
+
+.entry .public-card {
+  width: min(760px, 100%);
+}
+
+.form-send {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--line-soft);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.form-send-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.form-send .field {
+  margin-top: 2px;
+}
+
+.center-row {
+  justify-content: center;
+}
+
+/* ---------- compose name suggestions ---------- */
+.suggest-field {
+  position: relative;
+}
+
+.suggest-list {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  max-height: 280px;
+  overflow: auto;
+}
+
+.suggest-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.suggest-item:hover,
+.suggest-item:focus-visible {
+  background: var(--brand-soft);
+}
+
+.suggest-name {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.suggest-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.suggest-phone {
+  grid-row: 1 / span 2;
+  align-self: center;
+  color: var(--ink-soft);
 }

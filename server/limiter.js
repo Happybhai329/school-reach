@@ -1,6 +1,6 @@
 /**
  * Minimal fixed-window rate limiter. Avoids another dependency for the one
- * thing we need: keep the public form from being scripted.
+ * thing we need: keep the staff entry form from being scripted.
  */
 const buckets = new Map();
 

@@ -18,6 +18,8 @@ import { describeSender, preflightSender, getPreflightState } from './sms.js';
 import { configuredSpreadsheets, isSheetsConfigured } from './googleSheets.js';
 import { APP_TABS, serviceAccountEmail } from './sheetStore.js';
 
+import authRoutes from './routes/auth.js';
+import { requireEmployee } from './auth.js';
 import studentRoutes from './routes/students.js';
 import statsRoutes from './routes/stats.js';
 import campaignRoutes from './routes/campaigns.js';
@@ -74,10 +76,14 @@ const healthHandler = (req, res) => {
 app.all(['/health', '/api/health', '/ping', '/api/ping', '/uptime', '/api/uptime'], healthHandler);
 
 // --- API ------------------------------------------------------------------
-app.use('/api/students', studentRoutes);
-app.use('/api/stats', statsRoutes);
-app.use('/api/sync', syncRoutes);
-app.use('/api', campaignRoutes);
+// Signing in is the only unauthenticated API: every route that touches parent
+// data, templates or sends sits behind the employee ID gate.
+app.use('/api/auth', authRoutes);
+
+app.use('/api/students', requireEmployee, studentRoutes);
+app.use('/api/stats', requireEmployee, statsRoutes);
+app.use('/api/sync', requireEmployee, syncRoutes);
+app.use('/api', requireEmployee, campaignRoutes);
 
 app.get('/api/meta', (_req, res) => {
   res.json({

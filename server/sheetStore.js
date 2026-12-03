@@ -52,7 +52,7 @@ export const TEMPLATE_HEADERS = [
 export const APP_TABS = [
   // Current state of every contact in the database.
   { title: 'SR_Students', headers: LEAD_HEADERS },
-  // Append-only record of every submission from the public form.
+  // Append-only record of every submission from the staff entry form.
   { title: 'SR_Leads', headers: LEAD_HEADERS },
   { title: 'SR_Campaigns', headers: CAMPAIGN_HEADERS },
   { title: 'SR_Message_Log', headers: LOG_HEADERS },

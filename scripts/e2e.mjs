@@ -17,6 +17,9 @@ import { duplicateMergeFields, renderTemplate } from '../server/templates.js';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:10130';
 const results = [];
+// Set by the sign-in check; every later request carries the session cookie.
+let sessionCookie = '';
+const SIGNED_IN_EMPLOYEE = 'TPC2510AP';
 
 function ok(label, detail = '') {
   results.push({ label, detail });
@@ -38,6 +41,7 @@ async function request(path, { method = 'GET', body, raw = false, headers = {} }
     redirect: 'manual',
     headers: {
       ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(sessionCookie ? { cookie: sessionCookie } : {}),
       ...headers,
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -229,21 +233,73 @@ assert(
   `${spa.text.length} bytes, content-type ${spa.headers.get('content-type')}`,
 );
 
+// Unknown API paths pass the sign-in gate before they are answered, so an
+// anonymous caller learns nothing about which routes exist.
 const missingApi = await request('/api/nope');
-assert(missingApi.status === 404, 'unknown /api route still 404s (fallback does not swallow it)');
+assert(
+  missingApi.status === 401,
+  'an unknown /api route goes through the sign-in gate',
+  `HTTP ${missingApi.status}`,
+);
 
-// --- 3. open access --------------------------------------------------------
-console.log('\n[3] open access');
+// --- 3. employee sign-in gate ---------------------------------------------
+console.log('\n[3] employee sign-in gate');
 
 const openStudents = await request('/api/students');
-assert(openStudents.status === 200, '/api/students is open without credentials', `HTTP ${openStudents.status}`);
+assert(openStudents.status === 401, '/api/students refuses a request with no session', `HTTP ${openStudents.status}`);
 
-const noAuthRoute = await request('/api/auth/me');
-assert(noAuthRoute.status === 404, '/api/auth/me no longer exists', `HTTP ${noAuthRoute.status}`);
+const openTemplates = await request('/api/templates');
+assert(openTemplates.status === 401, '/api/templates refuses a request with no session', `HTTP ${openTemplates.status}`);
+
+const unknownId = await request('/api/auth/login', {
+  method: 'POST',
+  body: { employeeId: 'TPC0000ZZ' },
+});
+assert(unknownId.status === 401, 'an employee ID that is not on the sheet is refused', `HTTP ${unknownId.status}`);
+
+const resignedId = await request('/api/auth/login', {
+  method: 'POST',
+  body: { employeeId: 'TPC2510RC' },
+});
+assert(
+  resignedId.status === 403 && /resigned/i.test(resignedId.json?.error || ''),
+  'a Resigned employee ID is refused and says why',
+  `${resignedId.status} ${resignedId.json?.error || ''}`.slice(0, 100),
+);
+
+const login = await request('/api/auth/login', {
+  method: 'POST',
+  body: { employeeId: SIGNED_IN_EMPLOYEE.toLowerCase() },
+});
+assert(login.status === 200, 'an Active employee ID signs in (case-insensitive)', `HTTP ${login.status}`);
+assert(
+  login.json?.employee?.employee_id === SIGNED_IN_EMPLOYEE &&
+    login.json?.employee?.name === 'AKASH PAL',
+  'the session belongs to the roster row that was used',
+  JSON.stringify(login.json?.employee || {}).slice(0, 100),
+);
+const setCookie = login.headers.get('set-cookie') || '';
+assert(/sr_session=/.test(setCookie), 'signing in sets an sr_session cookie', setCookie.slice(0, 40));
+assert(/HttpOnly/i.test(setCookie), 'the session cookie is HttpOnly');
+sessionCookie = setCookie.split(';')[0];
+
+const me = await request('/api/auth/me');
+assert(
+  me.status === 200 && me.json?.authenticated === true &&
+    me.json?.employee?.employee_id === SIGNED_IN_EMPLOYEE,
+  'GET /api/auth/me reports the signed-in employee',
+  JSON.stringify(me.json).slice(0, 90),
+);
+
+const missingApiSignedIn = await request('/api/nope');
+assert(
+  missingApiSignedIn.status === 404,
+  'a signed-in unknown /api route 404s (the SPA fallback does not swallow it)',
+  `HTTP ${missingApiSignedIn.status}`,
+);
 
 const meta = await request('/api/meta');
-assert(!('authDisabled' in (meta.json || {})), 'GET /api/meta has no auth fields', JSON.stringify(meta.json));
-assert(meta.status === 200, 'GET /api/meta returns 200');
+assert(meta.status === 200, 'GET /api/meta returns 200 once signed in');
 assert(
   JSON.stringify(meta.json?.sender?.channels) === JSON.stringify(['whatsapp']),
   'the sender reports WhatsApp only',
@@ -266,6 +322,11 @@ for (const seed of SEED) {
     created.status === 201 || created.status === 409,
     `seed contact ${seed.contact_number} is stored`,
     `HTTP ${created.status}`,
+  );
+  assert(
+    created.json?.student?.created_by_employee_id === SIGNED_IN_EMPLOYEE,
+    `seed contact ${seed.contact_number} records the employee who entered it`,
+    created.json?.student?.created_by_employee_id,
   );
 }
 
@@ -508,6 +569,15 @@ assert(
   'the failure names the missing field',
   String(dobDetail.json.logs[0]?.error || '').slice(0, 90),
 );
+
+// --- 8. signing out closes the gate ---------------------------------------
+console.log('\n[8] sign-out');
+
+const logout = await request('/api/auth/logout', { method: 'POST' });
+assert(logout.status === 200, 'POST /api/auth/logout returns 200', `HTTP ${logout.status}`);
+sessionCookie = '';
+const afterLogout = await request('/api/students');
+assert(afterLogout.status === 401, 'the API is closed again after signing out', `HTTP ${afterLogout.status}`);
 
 // --- summary ---------------------------------------------------------------
 console.log(`\nPASS — ${results.length} checks green against ${BASE}`);

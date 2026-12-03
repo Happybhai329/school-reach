@@ -1,12 +1,16 @@
 # School Reach — the 3-minute walkthrough
 
 Checked screen by screen on the live deployment at https://school-reach.onrender.com on
-29 Nov 2026 (commit `614d704`), then re-checked locally against the WhatsApp-only build:
-dashboard, Compose, the Templates page, campaign detail, the public form, the empty state,
-`/health`, and a Sheets export with the workbook read back afterwards.
+29 Nov 2026 (commit `614d704`), then re-checked locally and again live on 3 Dec 2026 (commit
+`1d6c542`) — dashboard, Compose, the Templates page, campaign detail, the entry form, the empty
+state, `/health`, and a Sheets export with the workbook read back afterwards.
 
-The app sends **WhatsApp only**, through CRM-Messaging, from Meta-approved templates. While
-`SMS_DRIVER=log` (no gateway token) every message is simulated: it is written to
+The app sends **WhatsApp only**, through CRM-Messaging, from Meta-approved templates. Access is
+now by **employee ID**: sign in with the ID from the department sheet and only an `Active` row is
+accepted. The entry form is a staff screen behind that sign-in, not a public page. The sign-in,
+the staff-only entry form, the template-send-on-submit and the Compose name suggestions described
+below are in the current local build and **not yet deployed** — the live site still serves
+`1d6c542`. While `SMS_DRIVER=log` (no gateway token) every message is simulated: it is written to
 `message_logs` with a `log_…` id and no phone receives anything. The template process up to a
 real send is in `WHATSAPP-TEMPLATES.md`.
 
@@ -14,21 +18,44 @@ real send is in `WHATSAPP-TEMPLATES.md`.
 
 ## Live site
 
-The live deployment runs the last published commit; the screens below describe the app in
-this repository (the WhatsApp-only build needs a redeploy to appear there):
+The live deployment runs commit `1d6c542` — the WhatsApp-only build with the six seeded
+templates. The employee sign-in and staff entry form are newer than that deployment; the rows
+below marked *(local build)* are what the current code shows.
 
-| What | Live |
+| What | Live / current build |
 | --- | --- |
-| Empty dashboard wording | “No contacts yet” + “Use Add student above, or share the public form link with parents to start collecting details.” |
+| Sign-in | *(local build)* Employee ID card; an unknown ID is refused, a Resigned ID says so |
+| Empty dashboard wording | *(local build)* “No contacts yet” + “Use Add student above, or fill in the entry form to start collecting details.” |
 | Campaign detail columns | Student · Contact · Status · **Provider id** · Sent at · Message sent |
 | Phone format in `SR_Message_Log` | `+919990090003` (written with `RAW` so Sheets keeps the `+`) |
 | Sync when Sheets is off / rejected | **200** with `{"status":"not_configured"}` or `{"status":"error"}` plus the reason in the log |
+
+## The six seeded WhatsApp templates
+
+Every install inserts these rows on startup when they are missing (matched on `tempName`). All
+six start **pending**, so Compose offers none of them until CRM-Messaging shows Approved and
+someone clicks **Mark approved** on **Templates**:
+
+| Templates page | tempName | Variables (in order) |
+| --- | --- | --- |
+| Admission open | `school_admission_open` | `father_name`, `class_name`, `school_name` |
+| Fee reminder | `school_fee_reminder` | `father_name`, `student_name`, `class_name` |
+| Open house invite | `school_open_house_invite` | `father_name`, `school_name` |
+| Prime Classes admission (demo) | `prime_classes_admission_open` | `father_name`, `class_name` |
+| Prime Classes thank you (warm) | `prime_classes_thank_you` | `father_name`, `student_name` |
+| Prime Classes thank you (Sainik, RMS, Navodaya) | `prime_classes_thank_you_entrance` | `father_name`, `student_name` |
+
+The exact provider body, category (`MARKETING`), language (`en`) and sample values for each are
+in [`WHATSAPP-TEMPLATES.md`](WHATSAPP-TEMPLATES.md); the app sends the row's `language` and
+`tempName` with every message.
 
 ---
 
 ## The 3 minutes
 
-1. **Open the dashboard** — https://school-reach.onrender.com/
+1. **Sign in** — open https://school-reach.onrender.com/ and enter an Active employee ID from the
+   department sheet (for example `TPC2510AP`). Only Active rows are accepted, and the sidebar then
+   shows the employee's name and ID with a **Sign out** button.
    With no contacts the table reads **“No contacts yet”** and the footer **“0 contacts · page 1 of 1”**.
    With the three demo contacts present this state cannot appear: a page number past the end is
    clamped to the last real page, so `/?page=99` opens **`3 contacts · page 1 of 1`** with the three
@@ -39,9 +66,11 @@ this repository (the WhatsApp-only build needs a redeploy to appear there):
    **Save student**. The row appears in the table immediately.
    A number typed as `9990070001` is stored and displayed as `+91 99900 70001`.
 
-3. **Or let a parent do it** — send them https://school-reach.onrender.com/apply
-   Submitting **Submit details** shows **“Details received”** and the student appears in the
-   dashboard list immediately.
+3. **Or use the entry form** — **Entry form** in the sidebar (https://school-reach.onrender.com/form)
+   Fill the parent's details and, optionally, pick an approved template under **Send a WhatsApp
+   message** at the bottom. **Save and send message** stores the contact and sends that template to
+   the number in the same pass; the confirmation names the employee who saved it and reports whether
+   the message went out. With no template selected the button just reads **Save details**.
 
 4. **Compose** — https://school-reach.onrender.com/compose
    The blue chip shows **`3 recipients`** with the three demo contacts. The `0 recipients` state
@@ -78,7 +107,7 @@ this repository (the WhatsApp-only build needs a redeploy to appear there):
    SR_Students    3 rows   contact +919990090003
    SR_Leads       3 rows   contact +919990090003
    SR_Campaigns   1 row    completed, total 3, sent 3
-   SR_Templates   3 rows   pending / approved state per template
+   SR_Templates   6 rows   pending / approved state per template
    SR_Message_Log 3 rows   contact +919990090003  status sent  sid log_8cb1d7769ad1fa37
    ```
 
@@ -162,9 +191,11 @@ to delete” in **Remarks**.
 This app sends **WhatsApp through CRM-Messaging** (`SMS_DRIVER=crm`), not SMS: no DLT
 registration, but every message must be a Meta-approved template.
 
-1. **Create the templates** in CRM-Messaging, exactly as listed in `WHATSAPP-TEMPLATES.md`
-   (`school_admission_open`, `school_fee_reminder`, `school_open_house_invite`). The app's
-   seeded rows already carry those tempNames.
+1. **Create the templates** in CRM-Messaging, exactly as listed in `WHATSAPP-TEMPLATES.md`:
+   `school_admission_open`, `school_fee_reminder`, `school_open_house_invite`,
+   `prime_classes_admission_open`, `prime_classes_thank_you` and
+   `prime_classes_thank_you_entrance`. The app's six seeded rows already carry those
+   tempNames, so nothing has to be typed into the app.
 2. **Mark each one approved** on the **Templates** page once CRM-Messaging shows Approved.
    Compose only offers approved templates.
 3. **Set `WHATSAPP_API_TOKEN`** in the Render environment (and `.env` locally), then

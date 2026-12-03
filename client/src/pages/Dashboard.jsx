@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api, encodeFilters, csvHref, displayPhone, formatDate } from '../lib/api.js';
 import Filters from '../components/Filters.jsx';
 import StudentModal from '../components/StudentModal.jsx';
@@ -112,7 +112,7 @@ export default function Dashboard() {
       <header className="page-head">
         <div>
           <h1>Dashboard</h1>
-          <p className="muted">Contacts collected from the public form, ready to message.</p>
+          <p className="muted">Contacts entered by the team, ready to message.</p>
         </div>
         <div className="page-actions">
           <a className="btn ghost" href={csvHref(filters)}>
@@ -224,12 +224,12 @@ export default function Dashboard() {
                       <strong>{hasFilters ? 'No contacts match these filters' : 'No contacts yet'}</strong>
                       <p>
                         {hasFilters
-                          ? 'Try clearing the filters, or share the public form to start collecting details.'
-                          : 'Use Add student above, or share the public form link with parents to start collecting details.'}
+                          ? 'Try clearing the filters, or add the parent from the entry form.'
+                          : 'Use Add student above, or fill in the entry form to start collecting details.'}
                       </p>
-                      <a className="btn ghost" href="/apply" target="_blank" rel="noreferrer">
-                        Open public form
-                      </a>
+                      <Link className="btn ghost" to="/form">
+                        Open entry form
+                      </Link>
                     </div>
                   </td>
                 </tr>
