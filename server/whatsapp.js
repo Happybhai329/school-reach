@@ -5,7 +5,10 @@
  *
  *   POST {WHATSAPP_API_URL}
  *   Authorization: Bearer {WHATSAPP_API_TOKEN}
- *   form-urlencoded: to, msg, tempName, mediaUrl, channel=whatsapp
+ *   form-urlencoded: to, msg, tempName, channel=whatsapp, mediaUrl, language
+ *
+ * `msg` carries the template text with each merge field replaced by [value];
+ * tempName and language pick the Meta-approved template on the provider side.
  *
  * The provider replaces every `[value]` in `msg` with the next variable of the
  * Meta-approved template: the first bracket is {{1}}, the second {{2}}, and so
@@ -148,7 +151,7 @@ function extractSid(parsed) {
  * @param {string} [args.mediaUrl]    optional attachment (PDF, image)
  * @returns {Promise<{sid: string, status: string, provider: string, response: string}>}
  */
-export async function sendWhatsApp({ to, templateName, body, mediaUrl = '' }) {
+export async function sendWhatsApp({ to, templateName, body, mediaUrl = '', language = 'en' }) {
   const config = whatsappConfig();
   if (!config.configured) {
     throw new Error(
@@ -173,6 +176,9 @@ export async function sendWhatsApp({ to, templateName, body, mediaUrl = '' }) {
     tempName: String(templateName),
     channel: 'whatsapp',
     mediaUrl: mediaUrl || '',
+    // The gateway picks the approved template by tempName + language, so a
+    // Hindi and an English version of one name must not be confused.
+    language: String(language || 'en'),
   });
 
   let response;

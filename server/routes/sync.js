@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import { requireAuth } from '../auth.js';
 import { triggerSync, getSyncStatus, readSyncMeta } from '../syncEngine.js';
 import { invalidateCache } from '../cache.js';
 import { isSheetsConfigured } from '../googleSheets.js';
@@ -22,7 +21,7 @@ function sheetsOff(res, action) {
 
 const router = Router();
 
-router.get('/status', requireAuth, async (_req, res) => {
+router.get('/status', async (_req, res) => {
   try {
     const meta = await readSyncMeta();
     return res.json({ ...getSyncStatus(), meta });
@@ -32,14 +31,14 @@ router.get('/status', requireAuth, async (_req, res) => {
 });
 
 /** Rewrite the app's Sheets mirror from the database. */
-router.post('/trigger', requireAuth, async (_req, res) => {
+router.post('/trigger', async (_req, res) => {
   const result = await triggerSync({ source: 'manual' });
   if (result.status === 'ok') invalidateCache();
   return res.json(result);
 });
 
 /** Where app data is saved (created lazily on first save). */
-router.get('/sheets', requireAuth, async (_req, res) => {
+router.get('/sheets', async (_req, res) => {
   try {
     return res.json(await getAppSpreadsheet());
   } catch (error) {
@@ -48,7 +47,7 @@ router.get('/sheets', requireAuth, async (_req, res) => {
 });
 
 /** Create the app workbook and its tabs if they do not exist yet. */
-router.post('/sheets', requireAuth, async (_req, res) => {
+router.post('/sheets', async (_req, res) => {
   if (!isSheetsConfigured()) return sheetsOff(res, 'ensure');
   try {
     return res.json(await ensureAppSpreadsheet());
@@ -61,7 +60,7 @@ router.post('/sheets', requireAuth, async (_req, res) => {
 });
 
 /** Write a full snapshot of students, campaigns and message logs to Sheets. */
-router.post('/sheets/export', requireAuth, async (_req, res) => {
+router.post('/sheets/export', async (_req, res) => {
   if (!isSheetsConfigured()) return sheetsOff(res, 'export');
   try {
     const result = await exportDataToSheets();

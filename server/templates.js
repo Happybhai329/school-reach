@@ -7,6 +7,7 @@
  *
  *   provider_template  the tempName created in CRM-Messaging
  *   approval_status    pending until someone marks it approved in the app
+ *   language           the template's language code, sent to the gateway
  *
  * Merge fields become the template's {{1}}, {{2}}, ... in the order they appear
  * in the body. Reordering the text changes the variable order, so the approved
@@ -38,6 +39,7 @@ export const DEFAULT_TEMPLATES = [
     // matching template in CRM-Messaging.
     approval_status: 'pending',
     active: true,
+    language: 'en',
   },
   {
     name: 'Fee reminder',
@@ -48,6 +50,7 @@ export const DEFAULT_TEMPLATES = [
     provider_template: 'school_fee_reminder',
     approval_status: 'pending',
     active: true,
+    language: 'en',
   },
   {
     name: 'Open house invite',
@@ -58,6 +61,55 @@ export const DEFAULT_TEMPLATES = [
     provider_template: 'school_open_house_invite',
     approval_status: 'pending',
     active: true,
+    language: 'en',
+  },
+  {
+    // Demo marketing template for Prime Classes. Fixed text carries the offer
+    // and the call to action; only the greeting and the class are variables, so
+    // it still reads correctly when a record has just a name and a class.
+    name: 'Prime Classes admission (demo)',
+    body:
+      'Dear {{father_name}}, admissions are open at Prime Classes for {{class_name}}. ' +
+      'Small batches, daily practice tests and doubt-clearing sessions help every student score better. ' +
+      'Reply to this message to book a free demo class.',
+    channel: 'whatsapp',
+    provider_template: 'prime_classes_admission_open',
+    approval_status: 'pending',
+    active: true,
+    language: 'en',
+  },
+  {
+    // Warm follow-up for a parent who has just enquired about Prime Classes.
+    // It thanks them for considering the classes, says what happens next and
+    // offers a free demo - all in fixed text, so Meta sees real content and the
+    // message still reads well when only the name and class are filled in.
+    name: 'Prime Classes thank you (warm)',
+    body:
+      'Dear {{father_name}}, thank you for considering Prime Classes for {{student_name}}. ' +
+      'Our teachers focus on strong basics, small batches and regular practice tests so every child improves with confidence. ' +
+      'Reply to this message to book a free demo class, and we will be glad to guide your family.',
+    channel: 'whatsapp',
+    provider_template: 'prime_classes_thank_you',
+    approval_status: 'pending',
+    active: true,
+    language: 'en',
+  },
+  {
+    // The entrance-exam variant of the thank-you. It names the three exams and
+    // the two batches in fixed text, not variables, so the message stays
+    // accurate for every parent and Meta sees a specific, non-generic offer.
+    // Still only two merge fields, in the same order as the other templates.
+    name: 'Prime Classes thank you (Sainik, RMS, Navodaya)',
+    body:
+      'Dear {{father_name}}, thank you for considering Prime Classes for {{student_name}}. ' +
+      'Our Sainik School, RMS and Navodaya preparation in the Aarambh and Aaveg batches ' +
+      'builds strong basics with daily practice and regular tests. ' +
+      'Reply to this message to book a free demo class and meet the teachers.',
+    channel: 'whatsapp',
+    provider_template: 'prime_classes_thank_you_entrance',
+    approval_status: 'pending',
+    active: true,
+    language: 'en',
   },
 ];
 

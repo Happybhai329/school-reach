@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { query } from '../db.js';
-import { requireAuth } from '../auth.js';
 import { cacheGet, cacheSet } from '../cache.js';
 import { buildStudentWhere, dateKeyExpr } from '../studentsQuery.js';
 import { getSyncStatus } from '../syncEngine.js';
@@ -11,7 +10,7 @@ function isoDay(date) {
   return date.toISOString().slice(0, 10);
 }
 
-router.get('/summary', requireAuth, async (req, res) => {
+router.get('/summary', async (req, res) => {
   try {
     const cacheKey = `stats:${JSON.stringify(req.query)}`;
     const cached = cacheGet(cacheKey);

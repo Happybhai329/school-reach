@@ -115,14 +115,16 @@ slightly; the fields are the same.
 1. **Name**: the `tempName` — lowercase letters, numbers and `_`. Use the same name in the
    app. Recommended: `school_<purpose>`.
 2. **Category**: `MARKETING`.
-3. **Language**: `en` (or `hi` for a Hindi template — the app matches by name, not language).
+3. **Language**: `en` (or `hi` for a Hindi template). The app sends the template row's
+   `language` (default `en`) with every request, so it must match the language you submit
+   here — a mismatch reads as "template not found" on the provider side.
 4. **Body**: paste the text with `{{1}}`, `{{2}}` … in the same order as the app's merge
    fields.
 5. **Sample values**: fill every variable with a realistic value. They are only for review;
    they are never sent to a parent.
 6. Submit.
 
-### The three templates this app already has rows for
+### The templates this app already has rows for
 
 Create these with exactly these names and bodies; the seeded rows already carry the
 tempName, so nothing else needs editing.
@@ -162,6 +164,56 @@ Dear {{1}}, you are invited to the open house at {{2}} this Saturday. We look fo
 | `{{1}}` | Rakesh Sharma | `father_name` |
 | `{{2}}` | Green Valley School | `school_name` |
 
+**4. `prime_classes_admission_open`** (demo marketing template)
+
+```
+Dear {{1}}, admissions are open at Prime Classes for {{2}}. Small batches, daily practice tests and doubt-clearing sessions help every student score better. Reply to this message to book a free demo class.
+```
+
+| Variable | Sample | Comes from |
+| --- | --- | --- |
+| `{{1}}` | Rakesh Sharma | `father_name` |
+| `{{2}}` | Class 5 | `class_name` |
+
+It is seeded as **pending** like the others: create it in CRM-Messaging with this exact
+wording, the same two variables in that order, category **MARKETING**, then mark it approved
+in the app once Meta approves it. A contact without a father's name fails that row with
+"Missing {{father_name}}", so fill father names for this audience — or remove the first
+variable from both the provider template and the app body.
+
+**5. `prime_classes_thank_you`** (warm thank-you for parents who enquired)
+
+```
+Dear {{1}}, thank you for considering Prime Classes for {{2}}. Our teachers focus on strong basics, small batches and regular practice tests so every child improves with confidence. Reply to this message to book a free demo class, and we will be glad to guide your family.
+```
+
+| Variable | Sample | Comes from |
+| --- | --- | --- |
+| `{{1}}` | Rakesh Sharma | `father_name` |
+| `{{2}}` | Aarav Sharma | `student_name` |
+
+`student_name` is required on every record, so this template only fails a row that has no
+father's name ("Missing {{father_name}}"). Send it to the parents who filled the public form
+in the last few days rather than to the whole list — it reads as a reply to their enquiry.
+
+**6. `prime_classes_thank_you_entrance`** (warm thank-you naming the exams and batches)
+
+```
+Dear {{1}}, thank you for considering Prime Classes for {{2}}. Our Sainik School, RMS and Navodaya preparation in the Aarambh and Aaveg batches builds strong basics with daily practice and regular tests. Reply to this message to book a free demo class and meet the teachers.
+```
+
+| Variable | Sample | Comes from |
+| --- | --- | --- |
+| `{{1}}` | Rakesh Sharma | `father_name` |
+| `{{2}}` | Aarav Sharma | `student_name` |
+
+The exam names and the batch names are fixed wording, not variables, so every parent gets the
+same approved sentence and the app never sends an empty batch name. Keep them in that exact
+form when you create the provider template — the sentence "Our Sainik School, RMS and Navodaya
+preparation in the Aarambh and Aaveg batches" is one string, so a comma or wording change in
+the app means the same change in CRM-Messaging and a fresh review. Like entry 5 it only fails
+a row with no father's name.
+
 ---
 
 ## 5. Step C — wait for approval
@@ -185,8 +237,23 @@ Dear {{1}}, you are invited to the open house at {{2}} this Saturday. We look fo
 
 **Changing an approved template:** editing the body in CRM-Messaging creates a new review.
 The old approved version stays live until the new one is approved. If you change the wording
-or variable order in the app before that, the app must not be used to send — update the app
-body and mark it pending until the provider version is approved again.
+or variable order in the app before that, the app must not be used to send — update the app body and mark it pending until the provider version is approved again.
+
+### Prove the send path without sending anything
+
+```
+node scripts/crm-pipeline-check.mjs
+npm run check:ui
+```
+
+`crm-pipeline-check` starts the real server on a clean SQLite database with the CRM driver
+pointed at a local recording gateway, then checks the seeded template (pending, two
+variables), the approval gate, the live preview, one real send with the captured
+`tempName`/`language`/bracket values, a revoked approval blocking the batch, a missing
+variable failing the row, and a provider error landing as `failed` in `message_logs` and the
+campaign counters. `check:ui` mounts the real Compose page in jsdom with a stubbed API and
+asserts the preview shows the substituted body for a complete contact and the visible
+missing-variable warning for each incomplete one. Neither needs a token or sends a message.
 
 ---
 

@@ -1,5 +1,4 @@
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { api } from '../lib/api.js';
+import { NavLink, Outlet } from 'react-router-dom';
 
 const NAV = [
   { to: '/', label: 'Dashboard', end: true, icon: 'grid' },
@@ -24,19 +23,7 @@ function Icon({ name }) {
   );
 }
 
-export default function Shell({ meta, onLogout }) {
-  const navigate = useNavigate();
-
-  const logout = async () => {
-    try {
-      await api('/auth/logout', { method: 'POST' });
-    } catch {
-      /* ignore */
-    }
-    onLogout?.();
-    navigate('/login', { replace: true });
-  };
-
+export default function Shell({ meta }) {
   const driver = meta?.sender?.driver;
 
   return (
@@ -75,12 +62,6 @@ export default function Shell({ meta, onLogout }) {
             {meta?.sender?.driverLabel || 'Checking sender…'}
           </div>
 
-          {!meta?.authDisabled && (
-            <button type="button" className="nav-item subtle" onClick={logout}>
-              <Icon name="out" />
-              Sign out
-            </button>
-          )}
         </div>
       </aside>
 

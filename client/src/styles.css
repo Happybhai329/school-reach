@@ -929,66 +929,6 @@ textarea.input {
   opacity: 0;
 }
 
-/* ---------- auth ---------- */
-.auth-wrap {
-  min-height: 100vh;
-  display: grid;
-  grid-template-columns: 1.15fr 1fr;
-  background: var(--nav);
-}
-
-.auth-aside {
-  padding: 56px;
-  color: #cbd5e1;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  justify-content: center;
-  background:
-    radial-gradient(600px 320px at 15% 10%, rgba(99, 102, 241, 0.28), transparent 65%),
-    radial-gradient(520px 300px at 85% 90%, rgba(34, 211, 238, 0.16), transparent 60%);
-}
-
-.auth-aside h1 {
-  color: #fff;
-  font-size: 34px;
-  line-height: 1.15;
-  max-width: 460px;
-}
-
-.auth-aside p {
-  max-width: 430px;
-  font-size: 14px;
-  color: #94a3b8;
-}
-
-.auth-points {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  font-size: 13px;
-  color: #cbd5e1;
-}
-
-.auth-card {
-  background: var(--surface);
-  padding: 48px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  justify-content: center;
-}
-
-.auth-card h2 {
-  font-size: 22px;
-}
-
-.auth-card .btn {
-  margin-top: 4px;
-}
-
 /* ---------- public form ---------- */
 .public {
   min-height: 100vh;
@@ -1065,12 +1005,6 @@ textarea.input {
   }
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .auth-wrap {
-    grid-template-columns: 1fr;
-  }
-  .auth-aside {
-    display: none;
   }
 }
 

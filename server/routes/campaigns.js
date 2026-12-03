@@ -1,11 +1,14 @@
 import { Router } from 'express';
 import { batchInsert, query } from '../db.js';
-import { requireAuth } from '../auth.js';
 import { invalidateCache } from '../cache.js';
 import { buildStudentWhere } from '../studentsQuery.js';
 import { renderTemplate, describeTemplate, duplicateMergeFields } from '../templates.js';
 import { sendMessage } from '../sms.js';
-import { buildWhatsAppBody, missingWhatsAppFields } from '../whatsapp.js';
+import {
+  buildWhatsAppBody,
+  missingWhatsAppFields,
+  whatsappParamOrder,
+} from '../whatsapp.js';
 import { normalizePhone } from '../phone.js';
 import { appendRows, hasGoogleCredentials, LOG_HEADERS, logToRow } from '../googleSheets.js';
 import { ensureAppSpreadsheet } from '../sheetStore.js';
@@ -64,8 +67,16 @@ function mergeFilters(body) {
 }
 
 const PROVIDER_NAME = /^[A-Za-z0-9][A-Za-z0-9_-]{0,511}$/;
+// Meta language codes look like `en`, `hi` or `en_GB`. An empty selection
+// defaults to English, which is what every seeded template uses.
+const LANGUAGE_CODE = /^[a-z]{2,3}(?:[-_][A-Za-z]{2,8})?$/;
 
-router.get('/templates', requireAuth, async (_req, res) => {
+function normalizeLanguage(value) {
+  const text = String(value || '').trim() || 'en';
+  return LANGUAGE_CODE.test(text) ? text.toLowerCase() : '';
+}
+
+router.get('/templates', async (_req, res) => {
   try {
     const rows = await query(
       "SELECT * FROM templates WHERE active = TRUE AND channel = 'whatsapp' ORDER BY id",
@@ -82,11 +93,12 @@ router.get('/templates', requireAuth, async (_req, res) => {
  * send endpoints only accept `approved` rows, so nothing can go out before
  * someone confirms CRM-Messaging approved the matching tempName.
  */
-router.post('/templates', requireAuth, async (req, res) => {
+router.post('/templates', async (req, res) => {
   try {
     const name = String(req.body?.name || '').trim();
     const body = String(req.body?.body || '').trim();
     const providerTemplate = String(req.body?.provider_template || '').trim();
+    const language = normalizeLanguage(req.body?.language);
 
     if (!name || !body) {
       return res.status(400).json({ error: 'Template name and message body are required' });
@@ -100,6 +112,11 @@ router.post('/templates', requireAuth, async (req, res) => {
     if (!PROVIDER_NAME.test(providerTemplate)) {
       return res.status(400).json({
         error: 'Template name can only use letters, numbers, "_" and "-" (for example school_results_published).',
+      });
+    }
+    if (!language) {
+      return res.status(400).json({
+        error: 'Language must be a short code such as en or hi.',
       });
     }
     const duplicates = duplicateMergeFields(body);
@@ -119,9 +136,9 @@ router.post('/templates', requireAuth, async (req, res) => {
     }
 
     const [row] = await query(
-      `INSERT INTO templates (name, body, provider_template, channel, approval_status, active)
-       VALUES ($1,$2,$3,'whatsapp','pending',TRUE) RETURNING *`,
-      [name, body, providerTemplate],
+      `INSERT INTO templates (name, body, provider_template, channel, approval_status, language, active)
+       VALUES ($1,$2,$3,'whatsapp','pending',$4,TRUE) RETURNING *`,
+      [name, body, providerTemplate, language],
     );
     return res.status(201).json({ template: describeTemplate(row) });
   } catch (error) {
@@ -131,7 +148,7 @@ router.post('/templates', requireAuth, async (req, res) => {
 });
 
 /** Edit wording or move a template between pending and approved. */
-router.patch('/templates/:id', requireAuth, async (req, res) => {
+router.patch('/templates/:id', async (req, res) => {
   try {
     const id = Number(req.params.id);
     const [existing] = await query('SELECT * FROM templates WHERE id = $1', [id]);
@@ -149,6 +166,9 @@ router.patch('/templates/:id', requireAuth, async (req, res) => {
         : String(req.body.approval_status);
     const active =
       req.body?.active === undefined ? Boolean(existing.active) : Boolean(req.body.active);
+    const language = normalizeLanguage(
+      req.body?.language === undefined ? existing.language : req.body.language,
+    );
 
     // Meta approves exact wording. If the body or the tempName changes, the
     // approved text is no longer what would be delivered, so the template must
@@ -176,6 +196,9 @@ router.patch('/templates/:id', requireAuth, async (req, res) => {
         error: 'Template name can only use letters, numbers, "_" and "-".',
       });
     }
+    if (!language) {
+      return res.status(400).json({ error: 'Language must be a short code such as en or hi.' });
+    }
     const duplicates = duplicateMergeFields(body);
     if (duplicates.length) {
       return res.status(400).json({
@@ -186,9 +209,9 @@ router.patch('/templates/:id', requireAuth, async (req, res) => {
     const [row] = await query(
       `UPDATE templates
           SET name = $1, body = $2, provider_template = $3, approval_status = $4,
-              active = $5, updated_at = CURRENT_TIMESTAMP
-        WHERE id = $6 RETURNING *`,
-      [name, body, providerTemplate, approvalStatus, active, id],
+              active = $5, language = $6, updated_at = CURRENT_TIMESTAMP
+        WHERE id = $7 RETURNING *`,
+      [name, body, providerTemplate, approvalStatus, active, language, id],
     );
     return res.json({ template: describeTemplate(row) });
   } catch (error) {
@@ -198,7 +221,7 @@ router.patch('/templates/:id', requireAuth, async (req, res) => {
 });
 
 /** Render a body for one student so the composer can show a real preview. */
-router.post('/messages/preview', requireAuth, async (req, res) => {
+router.post('/messages/preview', async (req, res) => {
   try {
     const { body, studentId } = req.body || {};
     let student = {};
@@ -206,7 +229,14 @@ router.post('/messages/preview', requireAuth, async (req, res) => {
       const [row] = await query('SELECT * FROM students WHERE id = $1', [Number(studentId)]);
       student = row || {};
     }
-    return res.json({ rendered: renderTemplate(body || '', student), student });
+    return res.json({
+      rendered: renderTemplate(body || '', student),
+      student,
+      // Compose shows these so a contact that would fail the send is visible
+      // before the campaign starts, not as a failed row afterwards.
+      variables: whatsappParamOrder(body || ''),
+      missing: missingWhatsAppFields(body || '', student),
+    });
   } catch (error) {
     console.error('[messages] preview failed:', error.message);
     return res.status(500).json({ error: 'Could not render the preview' });
@@ -244,7 +274,7 @@ async function refreshCampaign(id) {
   return { campaign, remaining, counts };
 }
 
-router.post('/campaigns', requireAuth, async (req, res) => {
+router.post('/campaigns', async (req, res) => {
   try {
     // The app sends WhatsApp only: the channel is fixed, not a client choice.
     const channel = 'whatsapp';
@@ -344,7 +374,7 @@ router.post('/campaigns', requireAuth, async (req, res) => {
   }
 });
 
-router.get('/campaigns', requireAuth, async (_req, res) => {
+router.get('/campaigns', async (_req, res) => {
   try {
     const rows = await query('SELECT * FROM campaigns ORDER BY created_at DESC LIMIT 100');
     return res.json({ rows });
@@ -354,7 +384,7 @@ router.get('/campaigns', requireAuth, async (_req, res) => {
   }
 });
 
-router.get('/campaigns/:id', requireAuth, async (req, res) => {
+router.get('/campaigns/:id', async (req, res) => {
   try {
     const id = Number(req.params.id);
     const [campaign] = await query('SELECT * FROM campaigns WHERE id = $1', [id]);
@@ -382,7 +412,7 @@ router.get('/campaigns/:id', requireAuth, async (req, res) => {
  * `remaining` is 0 - that keeps every request short enough for Render's free
  * tier and makes the run resumable if the instance sleeps mid-campaign.
  */
-router.post('/campaigns/:id/process', requireAuth, async (req, res) => {
+router.post('/campaigns/:id/process', async (req, res) => {
   try {
     const id = Number(req.params.id);
     const [campaign] = await query('SELECT * FROM campaigns WHERE id = $1', [id]);
@@ -400,7 +430,7 @@ router.post('/campaigns/:id/process', requireAuth, async (req, res) => {
     let template = null;
     if (campaign.template_id) {
       [template] = await query(
-        'SELECT name, body, provider_template, approval_status FROM templates WHERE id = $1',
+        'SELECT name, body, provider_template, approval_status, language FROM templates WHERE id = $1',
         [campaign.template_id],
       );
     }
@@ -411,6 +441,7 @@ router.post('/campaigns/:id/process', requireAuth, async (req, res) => {
     }
     const whatsappTemplate = template?.provider_template || '';
     const whatsappBody = template?.body || campaign.body;
+    const whatsappLanguage = template?.language || 'en';
 
     const logs = await query(
       `SELECT ml.id AS log_id, ml.contact_number, ml.channel,
@@ -440,6 +471,9 @@ router.post('/campaigns/:id/process', requireAuth, async (req, res) => {
             contact_number: log.student_contact,
           };
           const rendered = renderTemplate(whatsappBody, student);
+          // Built before the checks so a failed row can still record exactly
+          // what would have been handed to the gateway.
+          const providerBody = buildWhatsAppBody(whatsappBody, student);
 
           try {
             // Never hand an unparseable number to the provider: fail the row so
@@ -461,18 +495,18 @@ router.post('/campaigns/:id/process', requireAuth, async (req, res) => {
                   'WhatsApp rejects an empty template value. Fill it in on the student record, then retry.',
               );
             }
-            const providerBody = buildWhatsAppBody(whatsappBody, student);
-
             const sent = await sendMessage({
               to,
               body: rendered,
               templateName: whatsappTemplate,
               providerBody,
+              language: whatsappLanguage,
             });
-            return { logId: log.log_id, rendered, sent, to };
+            return { logId: log.log_id, rendered, sent, to, providerBody };
           } catch (error) {
             // Keep the exact text we tried to send, even when it failed.
             error.renderedBody = rendered;
+            error.providerBody = providerBody;
             throw error;
           }
         }),
@@ -485,13 +519,22 @@ router.post('/campaigns/:id/process', requireAuth, async (req, res) => {
 
     for (const { log, outcome } of results) {
       if (outcome.status === 'fulfilled') {
-        const { rendered, sent, to } = outcome.value;
+        const { rendered, sent, to, providerBody } = outcome.value;
         await query(
           `UPDATE message_logs
            SET status = $1, provider_sid = $2, error = NULL, segments = $3,
-               rendered_body = $4, sent_at = $5, contact_number = $6
-           WHERE id = $7`,
-          ['sent', sent.sid, sent.segments, rendered, new Date().toISOString(), to, log.log_id],
+               rendered_body = $4, sent_at = $5, contact_number = $6, provider_body = $7
+           WHERE id = $8`,
+          [
+            'sent',
+            sent.sid,
+            sent.segments,
+            rendered,
+            new Date().toISOString(),
+            to,
+            providerBody,
+            log.log_id,
+          ],
         );
         await query(
           `UPDATE students SET last_message_status = $1, last_message_at = $2 WHERE id = (
@@ -502,8 +545,16 @@ router.post('/campaigns/:id/process', requireAuth, async (req, res) => {
       } else {
         const message = outcome.reason?.message || String(outcome.reason);
         await query(
-          `UPDATE message_logs SET status = $1, error = $2, rendered_body = $3 WHERE id = $4`,
-          ['failed', message.slice(0, 500), outcome.reason?.renderedBody || null, log.log_id],
+          `UPDATE message_logs
+              SET status = $1, error = $2, rendered_body = $3, provider_body = $4
+            WHERE id = $5`,
+          [
+            'failed',
+            message.slice(0, 500),
+            outcome.reason?.renderedBody || null,
+            outcome.reason?.providerBody || null,
+            log.log_id,
+          ],
         );
         await query(
           `UPDATE students SET last_message_status = $1, last_message_at = $2 WHERE id = (
@@ -528,7 +579,7 @@ router.post('/campaigns/:id/process', requireAuth, async (req, res) => {
   }
 });
 
-router.post('/campaigns/:id/retry-failed', requireAuth, async (req, res) => {
+router.post('/campaigns/:id/retry-failed', async (req, res) => {
   try {
     const id = Number(req.params.id);
     await query(

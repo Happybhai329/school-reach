@@ -16,10 +16,6 @@ services:
         sync: false
       - key: DB_SCHEMA
         value: school_reach
-      - key: DASHBOARD_PASSWORD
-        sync: false
-      - key: AUTH_SECRET
-        generateValue: true
       - key: GOOGLE_SERVICE_ACCOUNT_EMAIL
         sync: false
       - key: GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY

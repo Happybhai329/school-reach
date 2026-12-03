@@ -33,7 +33,7 @@ export default function Compose({ meta }) {
   const [templateId, setTemplateId] = useState('');
   const [name, setName] = useState('');
   const [audience, setAudience] = useState({ count: 0, sample: null });
-  const [preview, setPreview] = useState('');
+  const [preview, setPreview] = useState({ rendered: '', missing: [] });
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -86,7 +86,7 @@ export default function Compose({ meta }) {
 
   useEffect(() => {
     if (!body) {
-      setPreview('');
+      setPreview({ rendered: '', missing: [] });
       return;
     }
     const timer = setTimeout(() => {
@@ -94,8 +94,10 @@ export default function Compose({ meta }) {
         method: 'POST',
         body: { body, studentId: audience.sample?.id || null },
       })
-        .then((data) => setPreview(data.rendered))
-        .catch(() => setPreview(''));
+        .then((data) =>
+          setPreview({ rendered: data.rendered || '', missing: data.missing || [] }),
+        )
+        .catch(() => setPreview({ rendered: '', missing: [] }));
     }, 300);
     return () => clearTimeout(timer);
   }, [body, audience.sample?.id]);
@@ -282,7 +284,17 @@ export default function Compose({ meta }) {
             <span className="micro">
               Preview {audience.sample ? `for ${audience.sample.student_name}` : ''}
             </span>
-            <p>{preview || 'Pick an approved template to see it rendered with real contact data.'}</p>
+            <p>{preview.rendered || 'Pick an approved template to see it rendered with real contact data.'}</p>
+            {audience.sample && preview.missing.length > 0 && (
+              <p className="muted small">
+                <strong>
+                  {audience.sample.student_name} would fail this send: missing{' '}
+                  {preview.missing.map((field) => MERGE_LABELS[field] || field).join(', ')}.
+                </strong>{' '}
+                WhatsApp rejects an empty template value, so fill it in on the student record
+                before sending.
+              </p>
+            )}
           </div>
 
           <div className="send-row">

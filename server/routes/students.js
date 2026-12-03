@@ -1,6 +1,5 @@
 import { Router } from 'express';
 import { query } from '../db.js';
-import { isAuthenticated, requireAuth } from '../auth.js';
 import { rateLimit } from '../limiter.js';
 import { invalidateCache } from '../cache.js';
 import { normalizePhone } from '../phone.js';
@@ -64,7 +63,7 @@ router.post('/', formLimiter, async (req, res) => {
       // is updated. An admin creating a student from the dashboard expects a new
       // record, so an existing number is a conflict rather than a silent
       // overwrite of another family's details.
-      if (isAuthenticated(req)) {
+      if (row.source === 'dashboard') {
         return res.status(409).json({
           error: 'A student with this contact number already exists',
           studentId: existing[0].id,
@@ -132,7 +131,7 @@ router.post('/', formLimiter, async (req, res) => {
 });
 
 /** Filtered, paginated list. */
-router.get('/', requireAuth, async (req, res) => {
+router.get('/', async (req, res) => {
   try {
     const requestedPage = Math.max(1, Number(req.query.page) || 1);
     const pageSize = Math.min(200, Math.max(1, Number(req.query.pageSize) || 25));
@@ -172,7 +171,7 @@ router.get('/', requireAuth, async (req, res) => {
 });
 
 /** Distinct classes and schools for the filter dropdowns. */
-router.get('/options', requireAuth, async (_req, res) => {
+router.get('/options', async (_req, res) => {
   try {
     const classes = await query(
       `SELECT class_name AS value, COUNT(*) AS count FROM students
@@ -197,7 +196,7 @@ router.get('/options', requireAuth, async (_req, res) => {
 });
 
 /** CSV export respecting the current filters. */
-router.get('/export.csv', requireAuth, async (req, res) => {
+router.get('/export.csv', async (req, res) => {
   try {
     const { where, params } = buildStudentWhere(req.query);
     const rows = await query(
@@ -261,7 +260,7 @@ router.get('/export.csv', requireAuth, async (req, res) => {
   }
 });
 
-router.get('/:id', requireAuth, async (req, res) => {
+router.get('/:id', async (req, res) => {
   try {
     const rows = await query('SELECT * FROM students WHERE id = $1', [Number(req.params.id)]);
     if (!rows.length) return res.status(404).json({ error: 'Student not found' });
@@ -272,7 +271,7 @@ router.get('/:id', requireAuth, async (req, res) => {
   }
 });
 
-router.put('/:id', requireAuth, async (req, res) => {
+router.put('/:id', async (req, res) => {
   try {
     const id = Number(req.params.id);
     const row = buildRow({ ...req.body, source: req.body?.source });
@@ -311,7 +310,7 @@ router.put('/:id', requireAuth, async (req, res) => {
   }
 });
 
-router.delete('/:id', requireAuth, async (req, res) => {
+router.delete('/:id', async (req, res) => {
   try {
     const id = Number(req.params.id);
     await query('DELETE FROM message_logs WHERE student_id = $1', [id]);

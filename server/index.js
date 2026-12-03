@@ -17,9 +17,7 @@ import {
 import { describeSender, preflightSender, getPreflightState } from './sms.js';
 import { configuredSpreadsheets, isSheetsConfigured } from './googleSheets.js';
 import { APP_TABS, serviceAccountEmail } from './sheetStore.js';
-import { passwordIsDefault, isAuthenticated, requireAuth, authDisabled } from './auth.js';
 
-import authRoutes from './routes/auth.js';
 import studentRoutes from './routes/students.js';
 import statsRoutes from './routes/stats.js';
 import campaignRoutes from './routes/campaigns.js';
@@ -76,13 +74,12 @@ const healthHandler = (req, res) => {
 app.all(['/health', '/api/health', '/ping', '/api/ping', '/uptime', '/api/uptime'], healthHandler);
 
 // --- API ------------------------------------------------------------------
-app.use('/api/auth', authRoutes);
 app.use('/api/students', studentRoutes);
 app.use('/api/stats', statsRoutes);
 app.use('/api/sync', syncRoutes);
 app.use('/api', campaignRoutes);
 
-app.get('/api/meta', requireAuth, (_req, res) => {
+app.get('/api/meta', (_req, res) => {
   res.json({
     database: getDbType(),
     sender: describeSender(),
@@ -92,9 +89,6 @@ app.get('/api/meta', requireAuth, (_req, res) => {
       serviceAccountEmail: serviceAccountEmail(),
       tabs: APP_TABS.map((tab) => tab.title),
     },
-    defaultPassword: passwordIsDefault(),
-    authDisabled: authDisabled(),
-    authenticated: authDisabled() || isAuthenticated(_req),
   });
 });
 
@@ -154,11 +148,6 @@ async function bootstrap() {
     console.log(`[server] School Reach listening on port ${PORT} (${getDbType()})`);
     const sender = describeSender();
     console.log(`[server] Sender: ${sender.driverLabel}${sender.configured ? '' : ' (not configured)'}`);
-    if (authDisabled()) {
-      console.warn('[server] AUTH_DISABLED is on - the dashboard is open to anyone with the URL');
-    } else if (passwordIsDefault()) {
-      console.warn('[server] DASHBOARD_PASSWORD is not set - default password "admin123" is in use');
-    }
     preflightSender();
   });
 

@@ -16,9 +16,6 @@ import {
 import { duplicateMergeFields, renderTemplate } from '../server/templates.js';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:10130';
-const PASSWORD = process.env.DASHBOARD_PASSWORD || 'e2e-test-password';
-
-let cookie = '';
 const results = [];
 
 function ok(label, detail = '') {
@@ -41,7 +38,6 @@ async function request(path, { method = 'GET', body, raw = false, headers = {} }
     redirect: 'manual',
     headers: {
       ...(body ? { 'Content-Type': 'application/json' } : {}),
-      ...(cookie ? { Cookie: cookie } : {}),
       ...headers,
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -158,7 +154,7 @@ try {
   );
   assert(
     JSON.stringify(Object.keys(accepted.seen.form)) ===
-      JSON.stringify(['to', 'msg', 'tempName', 'channel', 'mediaUrl']),
+      JSON.stringify(['to', 'msg', 'tempName', 'channel', 'mediaUrl', 'language']),
     'form fields match the gateway contract',
     Object.keys(accepted.seen.form).join(','),
   );
@@ -166,6 +162,7 @@ try {
     accepted.seen.form.channel === 'whatsapp' && accepted.seen.form.tempName === 'school_admission_open',
     'channel and tempName are sent',
   );
+  assert(accepted.seen.form.language === 'en', 'the template language is sent', accepted.seen.form.language);
   assert(
     accepted.seen.authorization === 'Bearer stub-token',
     'the token is sent as a Bearer header',
@@ -235,28 +232,17 @@ assert(
 const missingApi = await request('/api/nope');
 assert(missingApi.status === 404, 'unknown /api route still 404s (fallback does not swallow it)');
 
-// --- 3. auth ---------------------------------------------------------------
-console.log('\n[3] auth');
+// --- 3. open access --------------------------------------------------------
+console.log('\n[3] open access');
 
-const meAnon = await request('/api/auth/me');
-assert(meAnon.json?.authenticated === false, 'anonymous /api/auth/me is not authenticated');
+const openStudents = await request('/api/students');
+assert(openStudents.status === 200, '/api/students is open without credentials', `HTTP ${openStudents.status}`);
 
-const lockedStudents = await request('/api/students');
-assert(lockedStudents.status === 401, '/api/students is locked before login', `HTTP ${lockedStudents.status}`);
-
-const badLogin = await request('/api/auth/login', { method: 'POST', body: { password: 'wrong' } });
-assert(badLogin.status === 401, 'wrong password is rejected', `HTTP ${badLogin.status}`);
-
-const login = await request('/api/auth/login', { method: 'POST', body: { password: PASSWORD } });
-assert(login.status === 200 && login.json?.authenticated === true, 'login returns authenticated:true');
-const setCookie = login.headers.get('set-cookie') || '';
-assert(/sr_session=/.test(setCookie), 'login sets the sr_session cookie');
-cookie = String(setCookie).split(';')[0];
-
-const me = await request('/api/auth/me');
-assert(me.json?.authenticated === true, 'session cookie authenticates /api/auth/me');
+const noAuthRoute = await request('/api/auth/me');
+assert(noAuthRoute.status === 404, '/api/auth/me no longer exists', `HTTP ${noAuthRoute.status}`);
 
 const meta = await request('/api/meta');
+assert(!('authDisabled' in (meta.json || {})), 'GET /api/meta has no auth fields', JSON.stringify(meta.json));
 assert(meta.status === 200, 'GET /api/meta returns 200');
 assert(
   JSON.stringify(meta.json?.sender?.channels) === JSON.stringify(['whatsapp']),

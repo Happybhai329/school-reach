@@ -16,11 +16,6 @@ export async function api(path, { method = 'GET', body } = {}) {
     }
   }
 
-  if (response.status === 401) {
-    window.dispatchEvent(new Event('sr:unauthorized'));
-    throw new Error('Not signed in');
-  }
-
   if (!response.ok) {
     throw new Error(data?.error || `Request failed (${response.status})`);
   }

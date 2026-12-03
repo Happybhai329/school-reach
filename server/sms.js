@@ -86,7 +86,13 @@ export async function preflightSender() {
 /**
  * @returns {Promise<{sid: string, status: string, driver: string, segments: number}>}
  */
-export async function sendMessage({ to, body, templateName = '', providerBody = '' }) {
+export async function sendMessage({
+  to,
+  body,
+  templateName = '',
+  providerBody = '',
+  language = 'en',
+}) {
   if (!to) throw new Error('Recipient is required');
   if (!body && !providerBody) throw new Error('Message body is required');
 
@@ -97,6 +103,7 @@ export async function sendMessage({ to, body, templateName = '', providerBody = 
       to,
       templateName,
       body: providerBody || body,
+      language,
     });
     return {
       sid: sent.sid,

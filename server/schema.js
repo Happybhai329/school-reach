@@ -49,6 +49,7 @@ const PG_DDL = [
      error TEXT,
      segments INTEGER NOT NULL DEFAULT 1,
      rendered_body TEXT,
+     provider_body TEXT,
      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
      sent_at TIMESTAMPTZ,
      CONSTRAINT message_logs_campaign_contact_key UNIQUE (campaign_id, contact_number)
@@ -60,6 +61,7 @@ const PG_DDL = [
      provider_template TEXT,
      channel TEXT NOT NULL DEFAULT 'whatsapp',
      approval_status TEXT NOT NULL DEFAULT 'pending',
+     language TEXT NOT NULL DEFAULT 'en',
      active BOOLEAN NOT NULL DEFAULT TRUE,
      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -116,6 +118,7 @@ const SQLITE_DDL = [
      error TEXT,
      segments INTEGER NOT NULL DEFAULT 1,
      rendered_body TEXT,
+     provider_body TEXT,
      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
      sent_at TEXT,
      UNIQUE (campaign_id, contact_number)
@@ -127,6 +130,7 @@ const SQLITE_DDL = [
      provider_template TEXT,
      channel TEXT NOT NULL DEFAULT 'whatsapp',
      approval_status TEXT NOT NULL DEFAULT 'pending',
+     language TEXT NOT NULL DEFAULT 'en',
      active INTEGER NOT NULL DEFAULT 1,
      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -157,6 +161,7 @@ const TEMPLATE_COLUMNS = [
   'provider_template',
   'channel',
   'approval_status',
+  'language',
   'active',
 ];
 
@@ -172,6 +177,7 @@ export async function createTables() {
     await exec(statement, { retries: 2 });
   }
   await ensureTemplateColumns(debug);
+  await ensureMessageLogColumns(debug);
   await seedTemplates();
 }
 
@@ -192,6 +198,9 @@ async function ensureTemplateColumns(debug = false) {
       "ALTER TABLE templates ADD COLUMN IF NOT EXISTS approval_status TEXT NOT NULL DEFAULT 'pending'",
       { retries: 2 },
     );
+    await exec("ALTER TABLE templates ADD COLUMN IF NOT EXISTS language TEXT NOT NULL DEFAULT 'en'", {
+      retries: 2,
+    });
   } else {
     const columns = await query('PRAGMA table_info(templates)');
     const names = new Set(columns.map((column) => column.name));
@@ -203,6 +212,10 @@ async function ensureTemplateColumns(debug = false) {
       await exec("ALTER TABLE templates ADD COLUMN approval_status TEXT NOT NULL DEFAULT 'pending'");
       added.push('approval_status');
     }
+    if (!names.has('language')) {
+      await exec("ALTER TABLE templates ADD COLUMN language TEXT NOT NULL DEFAULT 'en'");
+      added.push('language');
+    }
     if (added.length && debug) console.log(`[schema] templates columns added: ${added.join(', ')}`);
   }
 
@@ -212,6 +225,26 @@ async function ensureTemplateColumns(debug = false) {
   await exec("UPDATE templates SET approval_status = 'pending' WHERE approval_status IS NULL OR approval_status = ''");
   // The app is WhatsApp-only now: SMS rows stay for history but are hidden.
   await exec("UPDATE templates SET active = FALSE WHERE channel IS NOT NULL AND channel <> 'whatsapp'");
+}
+
+/**
+ * The exact provider message is stored next to the readable render so a send
+ * can be audited against what the gateway actually received. Older installs
+ * get the column added in place.
+ */
+async function ensureMessageLogColumns(debug = false) {
+  if (getDbType() === 'postgres') {
+    await exec('ALTER TABLE message_logs ADD COLUMN IF NOT EXISTS provider_body TEXT', {
+      retries: 2,
+    });
+    return;
+  }
+  const columns = await query('PRAGMA table_info(message_logs)');
+  const names = new Set(columns.map((column) => column.name));
+  if (!names.has('provider_body')) {
+    await exec('ALTER TABLE message_logs ADD COLUMN provider_body TEXT');
+    if (debug) console.log('[schema] message_logs column added: provider_body');
+  }
 }
 
 async function seedTemplates() {
