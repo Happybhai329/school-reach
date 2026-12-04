@@ -19,7 +19,7 @@ const BASE = process.argv[2] || 'http://127.0.0.1:10130';
 const results = [];
 // Set by the sign-in check; every later request carries the session cookie.
 let sessionCookie = '';
-const SIGNED_IN_EMPLOYEE = 'TPC2510AP';
+const SIGNED_IN_EMPLOYEE = 'TPC2423SB';
 
 function ok(label, detail = '') {
   results.push({ label, detail });
@@ -259,7 +259,7 @@ assert(unknownId.status === 401, 'an employee ID that is not on the sheet is ref
 
 const resignedId = await request('/api/auth/login', {
   method: 'POST',
-  body: { employeeId: 'TPC2510RC' },
+  body: { employeeId: 'TPC25111NK' },
 });
 assert(
   resignedId.status === 403 && /resigned/i.test(resignedId.json?.error || ''),
@@ -274,7 +274,7 @@ const login = await request('/api/auth/login', {
 assert(login.status === 200, 'an Active employee ID signs in (case-insensitive)', `HTTP ${login.status}`);
 assert(
   login.json?.employee?.employee_id === SIGNED_IN_EMPLOYEE &&
-    login.json?.employee?.name === 'AKASH PAL',
+    login.json?.employee?.name === 'SANKET BHARTI',
   'the session belongs to the roster row that was used',
   JSON.stringify(login.json?.employee || {}).slice(0, 100),
 );

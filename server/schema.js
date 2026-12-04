@@ -1,6 +1,6 @@
 import { exec, getDbType, query, batchInsert } from './db.js';
 import { DEFAULT_TEMPLATES } from './templates.js';
-import { EMPLOYEE_ROSTER } from './employees.js';
+import { EMPLOYEE_COLUMNS, EMPLOYEE_ROSTER } from './employees.js';
 
 // Only the tables this app owns. It does not read anyone else's data: contacts
 // arrive from the staff entry form, and Google Sheets is a mirror of these tables.
@@ -296,42 +296,16 @@ async function ensureStudentColumns(debug = false) {
 }
 
 /**
- * Mirror the staff sheet into the employees table. Rows are matched by employee
- * ID, so a status change on the sheet (an employee resigns) takes effect on the
- * next start without touching the contacts they added.
+ * Seed the roster from the generated snapshot, but only into an empty table.
+ * Once the sheet sync has run, its rows are newer than the snapshot, so a
+ * restart must never overwrite a resignation (or a new hire) with stale data.
  */
 async function seedEmployees() {
-  const rows = await query('SELECT employee_id FROM sr_employees');
-  const known = new Set(rows.map((row) => row.employee_id));
-  let added = 0;
+  const rows = await query('SELECT COUNT(*) AS count FROM sr_employees');
+  if (Number(rows[0]?.count || 0) > 0) return;
 
-  for (const employee of EMPLOYEE_ROSTER) {
-    if (known.has(employee.employee_id)) {
-      await query(
-        `UPDATE sr_employees
-            SET name = $1, department = $2, sub_department = $3, role = $4,
-                status = $5, updated_at = CURRENT_TIMESTAMP
-          WHERE employee_id = $6`,
-        [
-          employee.name,
-          employee.department,
-          employee.sub_department,
-          employee.role,
-          employee.status,
-          employee.employee_id,
-        ],
-      );
-      continue;
-    }
-    await batchInsert(
-      'sr_employees',
-      ['employee_id', 'name', 'department', 'sub_department', 'role', 'status'],
-      [employee],
-    );
-    added += 1;
-  }
-
-  if (added) console.log(`[db] Added ${added} employee rows from the staff sheet`);
+  await batchInsert('sr_employees', EMPLOYEE_COLUMNS, [...EMPLOYEE_ROSTER]);
+  console.log(`[db] Seeded ${EMPLOYEE_ROSTER.length} employees from the roster snapshot`);
 }
 
 async function seedTemplates() {

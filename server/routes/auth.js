@@ -30,8 +30,11 @@ router.post('/login', loginLimiter, async (req, res) => {
       });
     }
     if (!isActiveEmployee(employee)) {
+      const status = String(employee.status || '').trim();
       return res.status(403).json({
-        error: 'That employee ID is marked Resigned on the staff sheet, so there is no access.',
+        error: /^not on sheet$/i.test(status)
+          ? 'That employee ID is no longer on the staff sheet, so there is no access.'
+          : 'That employee ID is marked Resigned on the staff sheet, so there is no access.',
       });
     }
 

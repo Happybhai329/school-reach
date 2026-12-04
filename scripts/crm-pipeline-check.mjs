@@ -29,7 +29,7 @@ const DB_FILES = ['data/app.db', 'data/app.db-wal', 'data/app.db-shm'].map((file
 const checks = [];
 // Filled by the sign-in step below; every later API call carries it.
 let sessionCookie = '';
-const SIGNED_IN_EMPLOYEE = 'TPC2529SG';
+const SIGNED_IN_EMPLOYEE = 'TPC2423SB';
 
 function assert(condition, label, detail = '') {
   if (!condition) throw new Error(`${label}${detail ? `: ${detail}` : ''}`);

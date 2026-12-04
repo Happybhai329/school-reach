@@ -1,110 +1,22 @@
 /**
  * Staff roster.
  *
- * Employee IDs come from the "Employee DEPARTMENT INFO" Google Sheet. Only a
- * row whose Status is "Active" may sign in; a Resigned row stays in the table so
- * the sheet can be mirrored faithfully but cannot reach the dashboard.
+ * The source of truth is the "Employees" tab of the department workbook
+ * (EMPLOYEE_SHEET_ID). `server/employeeSheet.js` copies that tab into the
+ * `sr_employees` table at boot and every EMPLOYEE_SYNC_MINUTES.
  *
- * The table is seeded from this list on startup and updated in place, so editing
- * a row here (or re-exporting the sheet into this list) is all it takes to grant
- * or revoke access.
+ * `server/employee-roster.json` is a generated snapshot of the same tab. It is
+ * only used to seed an empty database (so a fresh install is not locked out
+ * while the first sheet read is in flight); it never overwrites rows that the
+ * live sheet already synced, and it is regenerated from the sheet, not edited by
+ * hand.
  */
+import fs from 'node:fs';
 import { query } from './db.js';
 
-export const EMPLOYEE_ROSTER = [
-  {
-    employee_id: 'TPC2511NL',
-    name: 'NEELASH KUMAR',
-    department: 'ACADEMIC',
-    sub_department: 'TEACHING',
-    role: 'TEACHER (ENGLISH)',
-    status: 'Active',
-  },
-  {
-    employee_id: 'TPC2511DL',
-    name: 'DHARMENDRA',
-    department: 'ACADEMIC',
-    sub_department: 'MAINTENANCE',
-    role: 'MAINTENANCE ASSISTANT',
-    status: 'Resigned',
-  },
-  {
-    employee_id: 'TPC2535AB',
-    name: 'ADITYA BHADORIYA',
-    department: 'ACADEMIC',
-    sub_department: 'HOMEWORK DEPARTMENT',
-    role: 'ASSISTANT TEACHER (MATHS)',
-    status: 'Active',
-  },
-  {
-    employee_id: 'TPC2511AS',
-    name: 'ADITYA SHARMA',
-    department: 'SALES',
-    sub_department: 'SALES',
-    role: 'SALES ASSISTANT - TELECALLER (SALES)',
-    status: 'Resigned',
-  },
-  {
-    employee_id: 'TPC2510MR',
-    name: 'MUSHAN RATHOR',
-    department: 'HR DEPARTMENT',
-    sub_department: '',
-    role: 'HR EXECUTIVE',
-    status: 'Active',
-  },
-  {
-    employee_id: 'TPC2510PT',
-    name: 'PANKAJ PANWAR',
-    department: 'ACADEMIC',
-    sub_department: 'COMPLAIN DEPARTMENT',
-    role: 'TELECALLER (ACADEMIC)',
-    status: 'Resigned',
-  },
-  {
-    employee_id: 'TPC2510AP',
-    name: 'AKASH PAL',
-    department: 'PUBLICATION DEPARTMENT',
-    sub_department: '',
-    role: 'COMPUTER OPERATOR',
-    status: 'Active',
-  },
-  {
-    employee_id: 'TPC2510RC',
-    name: 'PANKAJ PANDEY',
-    department: 'ACADEMIC',
-    sub_department: 'TEACHING',
-    role: 'TEACHER (REASONING)',
-    status: 'Resigned',
-  },
-  {
-    employee_id: 'TPC2529SG',
-    name: 'SENKI GUPTA',
-    department: 'ACADEMIC',
-    sub_department: 'TEACHING',
-    role: 'TEACHER (REASONING)',
-    status: 'Active',
-  },
-  {
-    employee_id: 'TPC2510AG',
-    name: 'AKARSHI GAUR',
-    department: 'ACADEMIC',
-    sub_department: 'TEACHING',
-    role: 'TEACHER (GENERAL KNOWLEDGE)',
-    status: 'Active',
-  },
-  {
-    // Reported from the sign-in screen while the department sheet was still
-    // unreadable to the service account. The sheet sync overwrites this row
-    // (name, department, role and status) as soon as the workbook is shared, so
-    // it is the sheet - not this entry - that finally decides the status.
-    employee_id: 'TPC2423SB',
-    name: 'STAFF (pending sheet sync)',
-    department: '',
-    sub_department: '',
-    role: '',
-    status: 'Active',
-  },
-];
+const ROSTER_URL = new URL('./employee-roster.json', import.meta.url);
+
+export const EMPLOYEE_ROSTER = JSON.parse(fs.readFileSync(ROSTER_URL, 'utf8'));
 
 export const EMPLOYEE_COLUMNS = [
   'employee_id',
@@ -121,6 +33,7 @@ export function normalizeEmployeeId(value) {
     .toUpperCase();
 }
 
+/** Only the sheet's Active status may sign in. */
 export function isActiveEmployee(employee) {
   return String(employee?.status || '').trim().toLowerCase() === 'active';
 }

@@ -8,11 +8,13 @@
  * shared yet or Google is unreachable, those rows are what the app seeds, so
  * sign-in never depends on a network call.
  */
-import { batchUpsert } from './db.js';
+import { batchUpsert, query } from './db.js';
 import { getSheetsClient, hasGoogleCredentials, normalizeHeader } from './googleSheets.js';
 import { EMPLOYEE_COLUMNS, normalizeEmployeeId } from './employees.js';
 
-const DEFAULT_SHEET_ID = '1AxiDOpaj8Lnx0TV5iMhgVlADfN0LeXzwOdmbzmrlGA';
+// Confirmed with drive.files.list against the service account's own token:
+// "Employee DEPARTMENT INFO" (owner theprimeclassesdms@gmail.com).
+const DEFAULT_SHEET_ID = '1AxdiOpaij8Lnx0TV5iMhgVlADfN0LeXzwOdmbzmrlGA';
 const DEFAULT_GID = 1088573171;
 const MAX_ROWS = 2000;
 
@@ -163,6 +165,19 @@ export async function syncEmployeesFromSheet() {
       200,
       { updateTimestamp: true },
     );
+
+    // The sheet is the roster: an ID that is no longer on it must stop signing
+    // in (for example rows left over from an older, hand-copied list). They are
+    // marked, not deleted, so history stays attached to them.
+    const placeholders = employees.map((_, index) => `$${index + 1}`).join(', ');
+    await query(
+      `UPDATE sr_employees
+          SET status = 'Not on sheet', updated_at = CURRENT_TIMESTAMP
+        WHERE employee_id NOT IN (${placeholders})
+          AND status <> 'Not on sheet'`,
+      employees.map((employee) => employee.employee_id),
+    );
+
     lastSync = { status: 'ok', at: new Date().toISOString(), count, message: '' };
     return lastSync;
   } catch (error) {

@@ -114,8 +114,11 @@ export async function requireEmployee(req, res, next) {
       return res.status(401).json({ error: 'Your session is no longer valid. Sign in again.' });
     }
     if (!isActiveEmployee(employee)) {
+      const status = String(employee.status || '').trim();
       return res.status(403).json({
-        error: 'That employee ID is marked Resigned on the staff sheet, so access is closed.',
+        error: /^not on sheet$/i.test(status)
+          ? 'That employee ID is no longer on the staff sheet, so access is closed.'
+          : 'That employee ID is marked Resigned on the staff sheet, so access is closed.',
       });
     }
 

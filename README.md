@@ -54,7 +54,7 @@ flowchart TD
 ## ✨ Key Capabilities
 
 ### 1. Employee-Gated Entry & Deduplication (`/form`)
-- **Employee ID sign-in.** `server/employees.js` holds the roster from the department sheet, and `createTables()` mirrors it into the `sr_employees` table on every start (the shared schema already has another app's `employees` table, which this app never touches), and `server/employeeSheet.js` then refreshes that table from the live sheet (`EMPLOYEE_SHEET_ID`/`EMPLOYEE_SHEET_GID`) at boot and every `EMPLOYEE_SYNC_MINUTES` (default 15). The sheet must be shared with `GOOGLE_SERVICE_ACCOUNT_EMAIL` as Viewer; until it is, the built-in roster is used and `/health.employees` reports the reason. Only `Active` rows sign in; a `Resigned` ID is refused, and an existing session stops working on its next request once the sheet marks that person Resigned.
+- **Employee ID sign-in.** `server/employee-roster.json` is a generated snapshot of the sheet's `Employees` tab, and `createTables()` seeds it into the `sr_employees` table on a fresh database (the shared schema already has another app's `employees` table, which this app never touches), and `server/employeeSheet.js` then refreshes that table from the live sheet (`EMPLOYEE_SHEET_ID`/`EMPLOYEE_SHEET_GID`) at boot and every `EMPLOYEE_SYNC_MINUTES` (default 15). The sheet must be shared with `GOOGLE_SERVICE_ACCOUNT_EMAIL` as Viewer; until it is, the built-in roster is used and `/health.employees` reports the reason. Only `Active` rows sign in; a `Resigned` ID is refused, and an existing session stops working on its next request once the sheet marks that person Resigned.
 - The entry form is a staff screen behind that gate — it is not a public portal. Each saved contact stores `created_by_employee_id`, so the dashboard list can be traced back to the employee who entered it.
 - Form submission with honey-pot trap (`website` field) and sliding-window rate limiting (`20 req/min`).
 - Automatic **E.164 phone number normalization** (e.g., `9990070001` $\rightarrow$ `+919990070001`).
@@ -191,7 +191,7 @@ npm run build
 npm start
 ```
 
-> **Note on Zero-Config Demo Mode:** Leave `DATABASE_URL`, `SMS_DRIVER=log`, `WHATSAPP_API_TOKEN` and `GOOGLE_SERVICE_ACCOUNT_*` empty to run immediately against SQLite with simulated `log_*` message IDs. The roster is seeded from `server/employees.js`, so an Active ID such as `TPC2510AP` signs in; set `AUTH_SECRET` in production so the session cookie is signed with your own key.
+> **Note on Zero-Config Demo Mode:** Leave `DATABASE_URL`, `SMS_DRIVER=log`, `WHATSAPP_API_TOKEN` and `GOOGLE_SERVICE_ACCOUNT_*` empty to run immediately against SQLite with simulated `log_*` message IDs. The roster is seeded from `server/employees.js`, so an Active ID from the sheet such as `TPC2423SB` signs in; set `AUTH_SECRET` in production so the session cookie is signed with your own key.
 
 ---
 
