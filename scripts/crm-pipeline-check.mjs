@@ -6,7 +6,7 @@
  * template -> Compose -> send path is exercised with the same form payload the
  * live CRM-Messaging gateway would receive. No token, network or real message.
  *
- *   node scripts/crm-pipeline-check.mjs
+ *   E2E_EMPLOYEE_ID=<Active sheet id> node scripts/crm-pipeline-check.mjs
  *
  * Every check throws on failure, so a non-zero exit means the run is red.
  */
@@ -29,7 +29,12 @@ const DB_FILES = ['data/app.db', 'data/app.db-wal', 'data/app.db-shm'].map((file
 const checks = [];
 // Filled by the sign-in step below; every later API call carries it.
 let sessionCookie = '';
-const SIGNED_IN_EMPLOYEE = 'TPC2423SB';
+// Staff identifiers are not stored in this repository; pass one in:
+//   E2E_EMPLOYEE_ID=<Active id from the department sheet>
+const SIGNED_IN_EMPLOYEE = String(process.env.E2E_EMPLOYEE_ID || '').trim().toUpperCase();
+if (!SIGNED_IN_EMPLOYEE) {
+  throw new Error('Set E2E_EMPLOYEE_ID to an Active employee ID before running this check');
+}
 
 function assert(condition, label, detail = '') {
   if (!condition) throw new Error(`${label}${detail ? `: ${detail}` : ''}`);
@@ -113,6 +118,9 @@ const child = spawn(process.execPath, ['server/index.js'], {
     WHATSAPP_API_URL: stubUrl,
     WHATSAPP_API_TOKEN: 'check-token',
     SYNC_ON_STARTUP: 'false',
+    // Deterministic sign-in for the check: an ID only, no staff details.
+    EMPLOYEE_BOOTSTRAP_IDS: SIGNED_IN_EMPLOYEE,
+    EMPLOYEE_SYNC_MINUTES: '0',
     SYNC_INTERVAL_MINUTES: '',
     PORT: String(PORT),
     HOST: '127.0.0.1',

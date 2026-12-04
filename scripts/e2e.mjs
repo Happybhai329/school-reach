@@ -2,7 +2,7 @@
  * End-to-end smoke run against a locally started server on SQLite with
  * SMS_DRIVER=log. No real provider credentials are used.
  *
- *   node scripts/e2e.mjs http://127.0.0.1:10130
+ *   E2E_EMPLOYEE_ID=<Active sheet id> E2E_RESIGNED_EMPLOYEE_ID=<Resigned id> \n *     node scripts/e2e.mjs http://127.0.0.1:10130
  *
  * Every check throws on failure, so a non-zero exit means the run is red.
  */
@@ -19,7 +19,13 @@ const BASE = process.argv[2] || 'http://127.0.0.1:10130';
 const results = [];
 // Set by the sign-in check; every later request carries the session cookie.
 let sessionCookie = '';
-const SIGNED_IN_EMPLOYEE = 'TPC2423SB';
+// Staff identifiers are not stored in this repository; pass them in:
+//   E2E_EMPLOYEE_ID=<Active id> E2E_RESIGNED_EMPLOYEE_ID=<Resigned id>
+const SIGNED_IN_EMPLOYEE = String(process.env.E2E_EMPLOYEE_ID || '').trim().toUpperCase();
+const RESIGNED_EMPLOYEE = String(process.env.E2E_RESIGNED_EMPLOYEE_ID || '').trim().toUpperCase();
+if (!SIGNED_IN_EMPLOYEE) {
+  throw new Error('Set E2E_EMPLOYEE_ID to an Active employee ID from the department sheet before running this check');
+}
 
 function ok(label, detail = '') {
   results.push({ label, detail });
@@ -245,6 +251,23 @@ assert(
 // --- 3. employee sign-in gate ---------------------------------------------
 console.log('\n[3] employee sign-in gate');
 
+// The roster comes from the department sheet, not from a file in the repo. A
+// fresh database has no employees until the first read finishes, so wait for it
+// before asserting against real sheet rows. Without Google credentials the run
+// still works if the server was started with EMPLOYEE_BOOTSTRAP_IDS, which seeds
+// IDs only.
+let rosterSynced = false;
+for (let attempt = 0; attempt < 60; attempt += 1) {
+  const state = await request('/health');
+  if (state.json?.employees?.status === 'ok') {
+    rosterSynced = true;
+    console.log(`  ..  roster synced from the sheet: ${state.json.employees.count} rows`);
+    break;
+  }
+  await new Promise((resolve) => setTimeout(resolve, 500));
+}
+if (!rosterSynced) console.log('  ..  roster sync unavailable; using the ID-only bootstrap roster');
+
 const openStudents = await request('/api/students');
 assert(openStudents.status === 401, '/api/students refuses a request with no session', `HTTP ${openStudents.status}`);
 
@@ -257,15 +280,21 @@ const unknownId = await request('/api/auth/login', {
 });
 assert(unknownId.status === 401, 'an employee ID that is not on the sheet is refused', `HTTP ${unknownId.status}`);
 
-const resignedId = await request('/api/auth/login', {
-  method: 'POST',
-  body: { employeeId: 'TPC25111NK' },
-});
-assert(
-  resignedId.status === 403 && /resigned/i.test(resignedId.json?.error || ''),
-  'a Resigned employee ID is refused and says why',
-  `${resignedId.status} ${resignedId.json?.error || ''}`.slice(0, 100),
-);
+if (RESIGNED_EMPLOYEE) {
+  const resignedId = await request('/api/auth/login', {
+    method: 'POST',
+    body: { employeeId: RESIGNED_EMPLOYEE },
+  });
+  assert(
+    rosterSynced
+      ? resignedId.status === 403 && /resigned/i.test(resignedId.json?.error || '')
+      : resignedId.status === 401,
+    'a Resigned employee ID is refused and says why',
+    `${resignedId.status} ${resignedId.json?.error || ''}`.slice(0, 100),
+  );
+} else {
+  console.log('  ..  E2E_RESIGNED_EMPLOYEE_ID not set; skipping the resigned-ID check');
+}
 
 const login = await request('/api/auth/login', {
   method: 'POST',
@@ -274,7 +303,9 @@ const login = await request('/api/auth/login', {
 assert(login.status === 200, 'an Active employee ID signs in (case-insensitive)', `HTTP ${login.status}`);
 assert(
   login.json?.employee?.employee_id === SIGNED_IN_EMPLOYEE &&
-    login.json?.employee?.name === 'SANKET BHARTI',
+    (!rosterSynced ||
+      (login.json?.employee?.name &&
+        login.json?.employee?.department !== undefined)),
   'the session belongs to the roster row that was used',
   JSON.stringify(login.json?.employee || {}).slice(0, 100),
 );

@@ -1,22 +1,18 @@
 /**
  * Staff roster.
  *
- * The source of truth is the "Employees" tab of the department workbook
- * (EMPLOYEE_SHEET_ID). `server/employeeSheet.js` copies that tab into the
- * `sr_employees` table at boot and every EMPLOYEE_SYNC_MINUTES.
+ * The roster lives in the department workbook (EMPLOYEE_SHEET_ID) and is copied
+ * into the `sr_employees` table by `server/employeeSheet.js` at boot and every
+ * EMPLOYEE_SYNC_MINUTES. Names, departments, roles and statuses therefore stay
+ * in the sheet and the database - never in this repository.
  *
- * `server/employee-roster.json` is a generated snapshot of the same tab. It is
- * only used to seed an empty database (so a fresh install is not locked out
- * while the first sheet read is in flight); it never overwrites rows that the
- * live sheet already synced, and it is regenerated from the sheet, not edited by
- * hand.
+ * A brand-new database has no roster until that first read finishes. If it must
+ * admit someone before then (or Google is briefly unreachable), set
+ * EMPLOYEE_BOOTSTRAP_IDS to a comma-separated list of employee IDs. Only IDs are
+ * seeded - no names or other staff details - and the next sheet sync fills in
+ * the real row and decides the final status.
  */
-import fs from 'node:fs';
 import { query } from './db.js';
-
-const ROSTER_URL = new URL('./employee-roster.json', import.meta.url);
-
-export const EMPLOYEE_ROSTER = JSON.parse(fs.readFileSync(ROSTER_URL, 'utf8'));
 
 export const EMPLOYEE_COLUMNS = [
   'employee_id',
@@ -31,6 +27,15 @@ export function normalizeEmployeeId(value) {
   return String(value ?? '')
     .replace(/\s+/g, '')
     .toUpperCase();
+}
+
+/** Employee IDs from EMPLOYEE_BOOTSTRAP_IDS, validated and de-duplicated. */
+export function bootstrapEmployeeIds() {
+  const ids = String(process.env.EMPLOYEE_BOOTSTRAP_IDS || '')
+    .split(',')
+    .map(normalizeEmployeeId)
+    .filter((id) => /^[A-Z0-9_-]{3,20}$/.test(id));
+  return [...new Set(ids)];
 }
 
 /** Only the sheet's Active status may sign in. */

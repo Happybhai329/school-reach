@@ -53,7 +53,7 @@ in [`WHATSAPP-TEMPLATES.md`](WHATSAPP-TEMPLATES.md); the app sends the row's `la
 ## The 3 minutes
 
 1. **Sign in** — open https://school-reach.onrender.com/ and enter an Active employee ID from the
-   department sheet (for example `TPC2423SB`). Only Active rows are accepted, and the sidebar then
+   department sheet. Only Active rows are accepted, and the sidebar then
    shows the employee's name and ID with a **Sign out** button.
    With no contacts the table reads **“No contacts yet”** and the footer **“0 contacts · page 1 of 1”**.
    With the three demo contacts present this state cannot appear: a page number past the end is

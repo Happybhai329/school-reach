@@ -43,7 +43,7 @@ export default function Login({ onSignedIn }) {
               autoFocus
               autoComplete="off"
               spellCheck={false}
-              placeholder="TPC2510AP"
+              placeholder="Your employee ID"
               value={employeeId}
               onChange={(event) => setEmployeeId(event.target.value.toUpperCase())}
             />

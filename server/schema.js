@@ -1,6 +1,6 @@
 import { exec, getDbType, query, batchInsert } from './db.js';
 import { DEFAULT_TEMPLATES } from './templates.js';
-import { EMPLOYEE_COLUMNS, EMPLOYEE_ROSTER } from './employees.js';
+import { EMPLOYEE_COLUMNS, bootstrapEmployeeIds } from './employees.js';
 
 // Only the tables this app owns. It does not read anyone else's data: contacts
 // arrive from the staff entry form, and Google Sheets is a mirror of these tables.
@@ -296,16 +296,34 @@ async function ensureStudentColumns(debug = false) {
 }
 
 /**
- * Seed the roster from the generated snapshot, but only into an empty table.
- * Once the sheet sync has run, its rows are newer than the snapshot, so a
- * restart must never overwrite a resignation (or a new hire) with stale data.
+ * Seed an empty roster from EMPLOYEE_BOOTSTRAP_IDS, if the operator set it.
+ * IDs only: no name, department or role is ever stored in the repository. The
+ * next sheet sync replaces these placeholder rows with the sheet's real rows
+ * and decides whether the employee is Active.
  */
 async function seedEmployees() {
+  const ids = bootstrapEmployeeIds();
+  if (!ids.length) {
+    console.log('[db] No EMPLOYEE_BOOTSTRAP_IDS set - the department sheet sync fills the roster');
+    return;
+  }
+
   const rows = await query('SELECT COUNT(*) AS count FROM sr_employees');
   if (Number(rows[0]?.count || 0) > 0) return;
 
-  await batchInsert('sr_employees', EMPLOYEE_COLUMNS, [...EMPLOYEE_ROSTER]);
-  console.log(`[db] Seeded ${EMPLOYEE_ROSTER.length} employees from the roster snapshot`);
+  await batchInsert(
+    'sr_employees',
+    EMPLOYEE_COLUMNS,
+    ids.map((employee_id) => ({
+      employee_id,
+      name: '',
+      department: '',
+      sub_department: '',
+      role: '',
+      status: 'Active',
+    })),
+  );
+  console.log(`[db] Seeded ${ids.length} bootstrap employee ID(s); names arrive with the sheet sync`);
 }
 
 async function seedTemplates() {
