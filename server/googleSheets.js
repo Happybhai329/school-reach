@@ -125,7 +125,7 @@ export async function replaceTabRows(sheetId, tab, rows, valueInputOption = 'USE
   return rows.length;
 }
 
-function getSheetsClient() {
+export function getSheetsClient() {
   if (sheetsClient) return sheetsClient;
 
   const email = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL;

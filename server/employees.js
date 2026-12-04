@@ -92,6 +92,18 @@ export const EMPLOYEE_ROSTER = [
     role: 'TEACHER (GENERAL KNOWLEDGE)',
     status: 'Active',
   },
+  {
+    // Reported from the sign-in screen while the department sheet was still
+    // unreadable to the service account. The sheet sync overwrites this row
+    // (name, department, role and status) as soon as the workbook is shared, so
+    // it is the sheet - not this entry - that finally decides the status.
+    employee_id: 'TPC2423SB',
+    name: 'STAFF (pending sheet sync)',
+    department: '',
+    sub_department: '',
+    role: '',
+    status: 'Active',
+  },
 ];
 
 export const EMPLOYEE_COLUMNS = [

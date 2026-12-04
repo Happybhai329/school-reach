@@ -25,7 +25,8 @@ router.post('/login', loginLimiter, async (req, res) => {
     const employee = await findEmployeeById(employeeId);
     if (!employee) {
       return res.status(401).json({
-        error: 'That employee ID is not on the staff sheet. Check it and try again.',
+        error:
+          'That employee ID is not in the staff roster. Check the ID, and ask an admin to confirm the department sheet lists it as Active.',
       });
     }
     if (!isActiveEmployee(employee)) {

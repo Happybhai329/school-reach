@@ -15,6 +15,11 @@ import {
   restoreSyncStatus,
 } from './syncEngine.js';
 import { describeSender, preflightSender, getPreflightState } from './sms.js';
+import {
+  syncEmployeesFromSheet,
+  employeeSheetConfig,
+  getEmployeeSyncState,
+} from './employeeSheet.js';
 import { configuredSpreadsheets, isSheetsConfigured } from './googleSheets.js';
 import { APP_TABS, serviceAccountEmail } from './sheetStore.js';
 
@@ -70,6 +75,7 @@ const healthHandler = (req, res) => {
     database: getDbType(),
     sync: getSyncStatus(),
     whatsapp: getPreflightState(),
+    employees: getEmployeeSyncState(),
   });
 };
 
@@ -158,7 +164,36 @@ async function bootstrap() {
   });
 
   startPeriodicSync();
+  startEmployeeSync();
   maybeSyncOnStartup().catch((error) => console.error('[sync] startup sync failed:', error.message));
+}
+
+/**
+ * Keep the roster in step with the department sheet. Runs after the listener
+ * starts and never blocks boot: if the sheet is not shared with the service
+ * account yet, the built-in roster still lets Active employees sign in and the
+ * failure is visible on /health.
+ */
+function startEmployeeSync() {
+  const config = employeeSheetConfig();
+  if (!config.configured) {
+    console.log('[employees] sheet sync skipped: Google service account is not configured');
+    return;
+  }
+
+  const run = async () => {
+    const result = await syncEmployeesFromSheet();
+    const suffix = [result.count ? `${result.count} rows` : '', result.message]
+      .filter(Boolean)
+      .join(' - ');
+    const log = result.status === 'ok' ? console.log : console.warn;
+    log(`[employees] sheet sync ${result.status}${suffix ? ` (${suffix})` : ''}`);
+  };
+
+  setTimeout(run, 0);
+  if (config.intervalMinutes > 0) {
+    setInterval(run, config.intervalMinutes * 60_000).unref();
+  }
 }
 
 bootstrap().catch((error) => {
